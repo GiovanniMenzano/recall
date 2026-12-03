@@ -3,6 +3,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { VERSION, createServer } from "./server.js";
+import { LANGS, parseLang } from "./labels.js";
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
@@ -16,7 +17,7 @@ async function main() {
   }
   const kbArg = arg("kb") ?? process.env.RECALL_KB;
   if (!kbArg) {
-    console.error("Usage: recall-kb --kb <folder> [--lang en|it]   (or set RECALL_KB)");
+    console.error(`Usage: recall-kb --kb <folder> [--lang ${LANGS.join("|")}]   (or set RECALL_KB)`);
     process.exit(1);
   }
   const root = path.resolve(kbArg);
@@ -25,7 +26,8 @@ async function main() {
     console.error(`Knowledge base folder not found: ${root}`);
     process.exit(1);
   }
-  const lang = (arg("lang") ?? process.env.RECALL_LANG ?? "en") === "it" ? "it" : "en";
+  // Language of the few labels Recall writes into pages; the model writes everything else
+  const lang = parseLang(arg("lang") ?? process.env.RECALL_LANG);
 
   // stdout belongs to the MCP protocol, so anything for humans goes to stderr
   const server = createServer(root, { lang });

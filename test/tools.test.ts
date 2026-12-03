@@ -6,7 +6,11 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { Kb, extractLinks, today } from "../src/kb.js";
 import { createServer } from "../src/server.js";
-import { lint, orient, read, remember, search, write } from "../src/tools.js";
+import { lint, orient, read, search, write } from "../src/tools.js";
+import { checkpoint, remember, timeline } from "../src/memory.js";
+
+const EN = { lang: "en" as const };
+const IT = { lang: "it" as const };
 
 let root: string;
 let kb: Kb;
@@ -48,7 +52,7 @@ describe("links", () => {
 
 describe("orient", () => {
   it("returns rules, index, memory, log and pending sources", async () => {
-    const out = await orient(kb);
+    const out = await orient(kb, EN);
     expect(out).toContain("Be nice.");
     expect(out).toContain("[[graphify]]");
     expect(out).toContain("Use Vim for everything");
@@ -122,36 +126,106 @@ describe("write", () => {
 });
 
 describe("remember", () => {
-  it("refuses unconfirmed facts", async () => {
-    await expect(remember(kb, { topic: "decisions", fact: "x", confirmed_by_user: false }, { lang: "en" })).rejects.toThrow(/confirmed/);
+  it("refuses unconfirmed decisions but takes ideas", async () => {
+    await expect(remember(kb, { kind: "decision", text: "x" }, EN)).rejects.toThrow(/idea/);
+    const out = await remember(kb, { kind: "idea", text: "Try Helix." }, EN);
+    expect(out).toContain("memory/ideas.md");
+    expect(await get("memory/ideas.md")).toMatch(/# Ideas\n\n- \*\*\d{4}-\d{2}-\d{2}\*\*: Try Helix\.\n/);
   });
 
-  it("appends under a section", async () => {
-    await remember(kb, { topic: "decisions", fact: "Use git.", section: "Tools", confirmed_by_user: true }, { lang: "en" });
+  it("puts decisions without topic at the end of memory/decisions.md", async () => {
+    await remember(kb, { kind: "decision", text: "Use git.", confirmed_by_user: true }, EN);
     const text = await get("memory/decisions.md");
-    expect(text).toMatch(/Notes in Markdown\.\n- \*\*\d{4}-\d{2}-\d{2}\*\*: Use git\.\n/);
+    expect(text).toMatch(/Notes in Markdown\.\n- \*\*\d{4}-\d{2}-\d{2}\*\*: Use git\.\n$/);
     expect(text).toContain(`updated: ${today()}`);
   });
 
-  it("supersedes an old fact and points to pages that repeat it", async () => {
-    const out = await remember(
-      kb,
-      { topic: "decisions", fact: "Use VS Code for everything.", supersedes: "Use Vim", confirmed_by_user: true },
-      { lang: "it" },
-    );
+  it("supersedes in place and points to pages that repeat the old entry", async () => {
+    const out = await remember(kb, { kind: "decision", text: "Use VS Code for everything.", supersedes: "Use Vim", confirmed_by_user: true }, IT);
     const text = await get("memory/decisions.md");
     expect(text).toContain(`- ~~**2026-01-01**: Use Vim for everything.~~ *(sostituito il ${today()})*\n- **${today()}**: Use VS Code`);
-    expect(out).toContain("Marked the old entry");
-    // graphify.md says "Editor: Vim" but not "use vim", so only exact pieces count
-    await expect(
-      remember(kb, { topic: "decisions", fact: "x", supersedes: "Use Vim", confirmed_by_user: true }, { lang: "en" }),
-    ).rejects.toThrow(/No current entry/);
+    expect(out).toContain("Struck the old entry");
+    await expect(remember(kb, { kind: "decision", text: "x", supersedes: "Use Vim", confirmed_by_user: true }, EN)).rejects.toThrow(/No current entry/);
   });
 
-  it("creates a new memory page", async () => {
-    const out = await remember(kb, { topic: "health", fact: "Allergic to cats.", confirmed_by_user: true }, { lang: "en" });
-    expect(out).toContain("add [[health]]");
+  it("files facts by topic in memory/", async () => {
+    const out = await remember(kb, { kind: "fact", topic: "health", text: "Allergic to cats.", confirmed_by_user: true }, EN);
+    expect(out).toContain("link [[health]]");
     expect(await get("memory/health.md")).toMatch(/^---\ntype: memory\n[\s\S]*# Health\n\n- \*\*/);
+  });
+
+  it("creates a topic page with kind sections, in the KB language", async () => {
+    await remember(kb, { kind: "idea", topic: "greece-trip", text: "Forse a luglio." }, IT);
+    await remember(kb, { kind: "todo", topic: "greece-trip", text: "Rinnovare il passaporto." }, IT);
+    const text = await get("wiki/topics/greece-trip.md");
+    expect(text).toMatch(/type: topic[\s\S]*# Greece trip\n\n## Idee\n\n- \*\*[\d-]+\*\*: Forse a luglio\.\n\n## Da fare\n\n- \*\*[\d-]+\*\*: Rinnovare/);
+  });
+
+  it("uses the topic decisions page and turns an idea into a decision", async () => {
+    await put("wiki/projects/site/site.md", "---\ntype: project\ntags: []\n---\n\n# Site\n");
+    await put("wiki/projects/site/site-decisions.md", "---\ntype: project\ntags: []\n---\n\n# Site decisions\n\n## Ideas\n\n- **2026-01-05**: Dark theme maybe.\n");
+    const out = await remember(kb, { kind: "decision", topic: "site", text: "Dark theme.", supersedes: "Dark theme maybe", confirmed_by_user: true }, EN);
+    const text = await get("wiki/projects/site/site-decisions.md");
+    expect(text).toContain(`~~**2026-01-05**: Dark theme maybe.~~ *(became a decision on ${today()})*`);
+    expect(text).toMatch(/## Decisions\n\n- \*\*[\d-]+\*\*: Dark theme\.\n$/);
+    expect(out).toContain("section Decisions");
+  });
+
+  it("rejects an idea from memory/ideas.md into the Rejected section", async () => {
+    await remember(kb, { kind: "idea", text: "Keto diet." }, EN);
+    await remember(kb, { kind: "rejected", text: "No keto: it makes me feel bad.", supersedes: "Keto diet", confirmed_by_user: true }, EN);
+    expect(await get("memory/ideas.md")).toContain(`~~**${today()}**: Keto diet.~~ *(rejected on ${today()})*`);
+    expect(await get("memory/decisions.md")).toMatch(/## Rejected\n\n- \*\*[\d-]+\*\*: No keto/);
+  });
+
+  it("refuses secrets", async () => {
+    await expect(remember(kb, { kind: "idea", text: "key ghp_" + "a".repeat(36) }, EN)).rejects.toThrow(/secret/);
+  });
+});
+
+describe("checkpoint", () => {
+  it("writes the journal and closes to-dos", async () => {
+    await remember(kb, { kind: "todo", text: "Book the dentist." }, EN);
+    const out = await checkpoint(kb, { summary: "Planned the week.", decided: ["Gym on Mondays"], open: ["Buy shoes"], done: ["dentist"], agent: "test" }, EN);
+    const j = await get(`journal/${today()}.md`);
+    expect(j).toMatch(new RegExp(`type: journal[\\s\\S]*# ${today()}\\n\\n## \\d\\d:\\d\\d \\(test\\)\\n\\nPlanned the week\\.\\n\\n### Decided\\n- Gym on Mondays\\n\\n### Open\\n- Buy shoes\\n$`));
+    expect(await get("memory/todo.md")).toContain(`~~**${today()}**: Book the dentist.~~ *(done on ${today()})*`);
+    expect(out).toContain("ONE short question");
+    await checkpoint(kb, { summary: "Second session." }, EN);
+    expect((await get(`journal/${today()}.md`)).match(/^## /gm)).toHaveLength(2);
+  });
+
+  it("reports to-dos it cannot find without failing", async () => {
+    const out = await checkpoint(kb, { summary: "x", done: ["nothing like this"] }, EN);
+    expect(out).toContain("no open to-do contains it");
+  });
+});
+
+describe("timeline", () => {
+  it("groups journal, dated entries and log by day", async () => {
+    await put("journal/2026-01-02.md", "---\ntype: journal\n---\n\n# 2026-01-02\n\n## 10:00 (x)\n\nWe chose Markdown.\n");
+    const out = await timeline(kb, "2026-01-01", "2026-01-31");
+    expect(out).toMatch(/## 2026-01-01\n[\s\S]*Use Vim[\s\S]*log: \[human\] edit: start[\s\S]*## 2026-01-02\nJournal[\s\S]*We chose Markdown[\s\S]*Notes in Markdown/);
+    expect(await timeline(kb, "2025-01-01", "2025-01-31")).toContain("Nothing recorded");
+    expect(await timeline(kb, "2026-01-01", "2026-01-31", "markdown")).not.toContain("Use Vim");
+  });
+});
+
+describe("orient extras", () => {
+  it("shows the manual, open to-dos and the recent journal", async () => {
+    await remember(kb, { kind: "todo", topic: "home", text: "Fix the tap." }, EN);
+    await checkpoint(kb, { summary: "Talked about the house." }, EN);
+    const out = await orient(kb, EN);
+    expect(out).toContain("## How to use this memory");
+    expect(out).toMatch(/## Open to-dos\n- \[\[home\]\] \*\*[\d-]+\*\*: Fix the tap\./);
+    expect(out).toContain("Talked about the house.");
+  });
+});
+
+describe("lint ideas", () => {
+  it("reports ideas older than the limit", async () => {
+    await put("memory/ideas.md", "---\ntype: memory\ntags: []\nsources: []\ncreated: 2026-01-01\nupdated: 2026-01-01\n---\n\n# Ideas\n\n- **2020-01-01**: Old idea.\n");
+    expect(await lint(kb, EN)).toContain("memory/ideas.md: **2020-01-01**: Old idea.");
   });
 });
 
@@ -159,7 +233,7 @@ describe("lint", () => {
   it("finds the usual problems", async () => {
     await put("wiki/Orphan.md", "no frontmatter [[ghost]]\n");
     await put("wiki/x/graphify.md", "---\ntype: tool\ntags: []\n---\n");
-    const out = await lint(kb);
+    const out = await lint(kb, EN);
     expect(out).toContain("wiki/Orphan.md: [[ghost]]");
     expect(out).toContain("graphify: ");
     expect(out).toContain("wiki/Orphan.md: no frontmatter");
@@ -176,8 +250,9 @@ describe("server", () => {
     const client = new Client({ name: "test", version: "1" });
     await Promise.all([server.connect(a), client.connect(b)]);
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(["lint", "orient", "read", "remember", "search", "write"]);
-    expect(client.getInstructions()).toContain("call orient once");
+    expect(tools.map((t) => t.name).sort()).toEqual(["checkpoint", "lint", "orient", "read", "remember", "search", "timeline", "write"]);
+    expect((await client.listPrompts()).prompts.map((p) => p.name)).toEqual(["checkpoint"]);
+    expect(client.getInstructions()).toContain("Call orient once");
     const res = await client.callTool({ name: "write", arguments: { path: "raw/x.md", content: "x" } });
     expect(res.isError).toBe(true);
     await client.close();

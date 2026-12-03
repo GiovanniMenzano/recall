@@ -1,6 +1,6 @@
 {
   "name": "recall-kb",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Recall: a local MCP server that builds and keeps a Markdown knowledge base true over time, for any AI.",
   "license": "Apache-2.0",
   "author": "Giovanni Menzano",

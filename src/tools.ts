@@ -1,19 +1,15 @@
 import path from "node:path";
-import { Kb, KEBAB, Page, extractLinks, parseFrontmatter, serialize, setFrontmatterField, today } from "./kb.js";
+import { Kb, KEBAB, Page, ToolError, extractLinks, parseFrontmatter, setFrontmatterField, today } from "./kb.js";
 import { findSecrets } from "./secrets.js";
+import { Options, openEntries } from "./memory.js";
+import { MANUAL } from "./manual.js";
+import { entryDate } from "./entries.js";
 
-export interface Options {
-  lang: "en" | "it";
-}
-
-const LABELS = {
-  en: { superseded: "superseded on" },
-  it: { superseded: "sostituito il" },
-};
+export type { Options };
 
 const REQUIRED_KEYS = ["type", "tags", "sources", "created", "updated"];
 
-export class ToolError extends Error {}
+export { ToolError };
 
 function norm(s: string): string {
   return s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -42,9 +38,9 @@ function wrapUntrusted(p: Page): string {
 
 // ---------- orient ----------
 
-export async function orient(kb: Kb): Promise<string> {
+export async function orient(kb: Kb, opts: Options): Promise<string> {
   const pages = await kb.pages();
-  const out: string[] = [`# Knowledge base at ${kb.root}`];
+  const out: string[] = [`# Knowledge base at ${kb.root}`, MANUAL];
 
   const rules = pages.find((p) => p.path === "AGENTS.md");
   if (rules) out.push(`## Rules (AGENTS.md)\n${rules.text.trim()}`);
@@ -58,10 +54,22 @@ export async function orient(kb: Kb): Promise<string> {
     for (const p of memory) out.push(`### ${p.path}\n${p.body.trim()}`);
   }
 
+  const todos = openEntries(pages, "todo", opts.lang);
+  if (todos.length) {
+    const shown = todos.slice(0, 30).map((t) => `- [[${t.page.name}]] ${t.line.replace(/^[-*]\s+/, "")}`);
+    out.push(`## Open to-dos${todos.length > 30 ? ` (30 of ${todos.length})` : ""}\n${shown.join("\n")}`);
+  }
+
+  // The last three days of the journal tell the model where things were left
+  const journal = pages.filter((p) => p.path.startsWith("journal/")).sort((a, b) => b.name.localeCompare(a.name)).slice(0, 3);
+  if (journal.length) {
+    out.push(`## Recent journal\n${journal.map((p) => `### ${p.name}\n${p.body.trim().replace(/^#\s.*\n?/, "").trim()}`).join("\n\n")}`);
+  }
+
   const log = pages.find((p) => p.path === "log.md");
   if (log) {
     const lines = log.body.split("\n").filter((l) => l.startsWith("- "));
-    out.push(`## Recent activity (log.md)\n${lines.slice(-10).join("\n")}`);
+    out.push(`## Recent changes (log.md)\n${lines.slice(-10).join("\n")}`);
   }
 
   const pending = pages.filter((p) => isRaw(p) && p.data.status === "to-ingest");
@@ -224,100 +232,9 @@ export async function write(kb: Kb, args: WriteArgs): Promise<string> {
   return notes.join("\n");
 }
 
-// ---------- remember ----------
-
-export interface RememberArgs {
-  topic: string;
-  fact: string;
-  confirmed_by_user: boolean;
-  section?: string;
-  supersedes?: string;
-  agent?: string;
-}
-
-function title(topic: string): string {
-  return topic.replace(/-/g, " ").replace(/^./, (c) => c.toUpperCase());
-}
-
-export async function remember(kb: Kb, args: RememberArgs, opts: Options): Promise<string> {
-  if (!args.confirmed_by_user) {
-    throw new ToolError("Not saved. Memory holds only facts the user stated or confirmed. Ask the user first, or keep it as a proposal in a wiki/ page.");
-  }
-  const topic = args.topic.trim().toLowerCase();
-  if (!KEBAB.test(topic)) throw new ToolError(`Invalid topic "${args.topic}": use lowercase-with-dashes, like "preferences" or "decisions".`);
-  const fact = args.fact.trim().replace(/\s*\n\s*/g, " ").replace(/^-\s*/, "");
-  if (!fact) throw new ToolError("The fact is empty.");
-  const secrets = findSecrets(fact);
-  if (secrets.length) throw new ToolError(`Refused: the fact looks like it contains a secret (${secrets.join(", ")}).`);
-
-  const rel = `memory/${topic}.md`;
-  const pages = await kb.pages();
-  const existing = pages.find((p) => p.path === rel);
-  let text = existing
-    ? existing.text.replace(/\r\n/g, "\n")
-    : serialize({ type: "memory", tags: [topic], sources: [], created: today(), updated: today() }, `# ${title(topic)}\n`);
-
-  const lines = text.split("\n");
-  const bodyStart = text.startsWith("---") ? lines.indexOf("---", 1) + 1 : 0;
-  const entry = `- **${today()}**: ${fact}`;
-  let insertAt = -1;
-  let oldFact = "";
-
-  if (args.supersedes) {
-    const needle = norm(args.supersedes.trim());
-    const matches = lines
-      .map((l, i) => ({ l, i }))
-      .filter(({ l, i }) => i >= bodyStart && /^\s*[-*] /.test(l) && !/^\s*[-*] ~~/.test(l) && norm(l).includes(needle));
-    if (!matches.length) throw new ToolError(`No current entry in ${rel} contains "${args.supersedes}". Read the page and quote a piece of the old fact.`);
-    if (matches.length > 1) {
-      throw new ToolError(`"${args.supersedes}" matches ${matches.length} entries, quote a longer piece:\n${matches.map((m) => m.l).join("\n")}`);
-    }
-    const { l, i } = matches[0];
-    const [, indent, rest] = /^(\s*[-*] )(.*)$/.exec(l)!;
-    oldFact = rest;
-    lines[i] = `${indent}~~${rest}~~ *(${LABELS[opts.lang].superseded} ${today()})*`;
-    insertAt = i + 1;
-  } else if (args.section) {
-    const want = norm(args.section.trim().replace(/^#+\s*/, ""));
-    const h = lines.findIndex((l, i) => i >= bodyStart && /^#{2,6}\s/.test(l) && norm(l.replace(/^#+\s*/, "")) === want);
-    if (h === -1) {
-      while (lines.length && lines[lines.length - 1] === "") lines.pop();
-      lines.push("", `## ${args.section.trim().replace(/^#+\s*/, "")}`);
-      insertAt = lines.length;
-    } else {
-      let end = lines.findIndex((l, i) => i > h && /^#{1,6}\s/.test(l));
-      if (end === -1) end = lines.length;
-      while (end > h + 1 && lines[end - 1].trim() === "") end--;
-      insertAt = end;
-    }
-  }
-  if (insertAt === -1) {
-    while (lines.length && lines[lines.length - 1] === "") lines.pop();
-    insertAt = lines.length;
-  }
-  // Markdown wants a blank line between a heading and a list
-  if (/^#{1,6}\s/.test(lines[insertAt - 1] ?? "")) lines.splice(insertAt++, 0, "");
-  lines.splice(insertAt, 0, entry);
-
-  text = setFrontmatterField(lines.join("\n").replace(/\n*$/, "\n"), "updated", today());
-  await kb.writeAtomic(rel, text);
-  await kb.appendLog(args.agent ?? "ai", "memory", `${fact.length > 100 ? fact.slice(0, 100) + "..." : fact} -> [[${topic}]]`);
-
-  const notes = [`Saved in ${rel}: ${entry}`];
-  if (!existing) notes.push(`${rel} is a new page: add [[${topic}]] to the Memory section of index.md.`);
-  if (oldFact) {
-    notes.push(`Marked the old entry as superseded: ${oldFact}`);
-    // Propagation: other pages that still repeat the old fact
-    const needle = norm(args.supersedes!.trim());
-    const stale = pages.filter((p) => p.path !== rel && !isRaw(p) && p.path !== "log.md" && norm(p.body).includes(needle));
-    if (stale.length) notes.push(`These pages still mention the old fact, update them too: ${linkList(stale)}`);
-  }
-  return notes.join("\n");
-}
-
 // ---------- lint ----------
 
-export async function lint(kb: Kb, staleDays = 180): Promise<string> {
+export async function lint(kb: Kb, opts: Options, staleDays = 180, ideaDays = 30): Promise<string> {
   const pages = await kb.pages();
   const names = new Set(pages.map((p) => p.name.toLowerCase()));
   const index = pages.find((p) => p.path === "index.md");
@@ -332,6 +249,7 @@ export async function lint(kb: Kb, staleDays = 180): Promise<string> {
     "Sources waiting to be ingested": [],
     [`Not updated for over ${staleDays} days (check they are still true)`]: [],
     "Project repo_path not found on this computer": [],
+    [`Ideas waiting for over ${ideaDays} days (ask the user: decide or reject)`]: [],
   };
   const add = (k: string, v: string) => issues[k].push(v);
 
@@ -379,6 +297,12 @@ export async function lint(kb: Kb, staleDays = 180): Promise<string> {
   }
 
   for (const p of pages.filter((p) => isRaw(p) && p.data.status === "to-ingest")) add("Sources waiting to be ingested", p.path);
+
+  const ideaCutoff = new Date(Date.now() - ideaDays * 86400000).toISOString().slice(0, 10);
+  for (const { page, line } of openEntries(pages, "idea", opts.lang)) {
+    const d = entryDate(line);
+    if (d && d < ideaCutoff) add(`Ideas waiting for over ${ideaDays} days (ask the user: decide or reject)`, `${page.path}: ${line.replace(/^[-*]\s+/, "")}`);
+  }
 
   const found = Object.entries(issues).filter(([, v]) => v.length);
   const head = `Checked ${pages.length} pages.`;

@@ -18,6 +18,9 @@ const SKIP_DIRS = new Set(["node_modules", "graphify-out", "attachments"]);
 
 export const KEBAB = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
+// Errors the model caused and can fix, sent back to it as plain text
+export class ToolError extends Error {}
+
 // Local date, not UTC: a fact saved at 00:30 belongs to the user's today
 export function today(): string {
   const d = new Date();
