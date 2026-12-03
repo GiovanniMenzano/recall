@@ -2,13 +2,14 @@
 import { Doc, entryDate, isOpenBullet, norm } from "./entries.js";
 import { KEBAB, Kb, Page, ToolError, serialize, setFrontmatterField, today } from "./kb.js";
 import { Kind, LABELS, Lang, SectionKind, sectionNames } from "./labels.js";
+import { addToIndex } from "./catalog.js";
+import { topicOf, topicPath } from "./layout.js";
 import { findSecrets } from "./secrets.js";
 
 export interface Options {
   lang: Lang;
 }
 
-const SECTION_KINDS: SectionKind[] = ["decision", "idea", "rejected", "todo"];
 // These kinds are the user's own word, so the model must have heard them from the user
 const NEEDS_CONFIRMATION: Kind[] = ["decision", "preference", "fact", "rejected"];
 
@@ -37,6 +38,7 @@ function isKnowledge(p: Page): boolean {
 const DEDICATED: Partial<Record<Kind, string>> = {
   decision: "memory/decisions.md",
   preference: "memory/preferences.md",
+  fact: "memory/profile.md",
   idea: "memory/ideas.md",
   todo: "memory/todo.md",
 };
@@ -44,12 +46,18 @@ const DEDICATED: Partial<Record<Kind, string>> = {
 interface Target {
   rel: string;
   section: { names: string[]; title: string } | null;
+  // The page holds this kind as its main list, without a heading
+  top?: boolean;
   create?: () => string;
 }
 
-function memoryPage(rel: string, tag: string): () => string {
+function memoryPage(rel: string): () => string {
   const name = rel.slice("memory/".length, -3);
-  return () => serialize({ type: "memory", tags: [tag], sources: [], created: today(), updated: today() }, `# ${title(name)}\n`);
+  return () => serialize({ type: "memory", tags: [name], sources: [], created: today(), updated: today() }, `# ${title(name)}\n`);
+}
+
+function isDecisionsPage(rel: string): boolean {
+  return rel === DEDICATED.decision || rel.endsWith("-decisions.md");
 }
 
 function resolveTarget(pages: Page[], kind: Kind, topic: string | undefined, section: string | undefined, lang: Lang): Target {
@@ -57,34 +65,28 @@ function resolveTarget(pages: Page[], kind: Kind, topic: string | undefined, sec
   const kindSection = (k: SectionKind) => ({ names: sectionNames(k, lang), title: LABELS[lang].sections[k] });
   const has = (rel: string) => pages.some((p) => p.path === rel);
 
-  if (kind === "preference") {
-    const rel = DEDICATED.preference!;
-    return { rel, section: custom, create: has(rel) ? undefined : memoryPage(rel, "preferences") };
-  }
-  if (kind === "fact") {
-    const rel = `memory/${topic ?? "profile"}.md`;
-    return { rel, section: custom, create: has(rel) ? undefined : memoryPage(rel, topic ?? "profile") };
-  }
-
-  const k = kind as SectionKind;
+  // No topic: the user's general memory, one page per kind
   if (!topic) {
-    const rel = k === "rejected" ? DEDICATED.decision! : DEDICATED[k]!;
-    const sec = k === "rejected" ? kindSection("rejected") : custom;
-    return { rel, section: sec, create: has(rel) ? undefined : memoryPage(rel, rel.slice(7, -3)) };
+    const rel = kind === "rejected" ? DEDICATED.decision! : DEDICATED[kind]!;
+    const create = has(rel) ? undefined : memoryPage(rel);
+    if (kind === "rejected") return { rel, section: kindSection("rejected"), create };
+    return { rel, section: custom, top: !custom && kind === "decision", create };
   }
 
+  // A topic: everything goes in its folder. Decisions, ideas and rejections go to <topic>-decisions when there is one
   const byName = (n: string) => pages.filter((p) => p.name.toLowerCase() === n && !p.path.startsWith("raw/"));
   const main = byName(topic);
   if (main.length > 1) throw new ToolError(`Several pages are called "${topic}": ${main.map((p) => p.path).join(", ")}. Rename one first.`);
-  // A topic can keep its decisions on a separate page, like "<topic>-decisions"
+  const sec = custom ?? kindSection(kind as SectionKind);
   const decisions = byName(`${topic}-decisions`)[0];
-  if (decisions && k !== "todo") return { rel: decisions.path, section: kindSection(k) };
-  if (main[0]) return { rel: main[0].path, section: kindSection(k) };
+  if (decisions && ["decision", "idea", "rejected"].includes(kind)) {
+    return { rel: decisions.path, section: sec, top: !custom && kind === "decision" };
+  }
+  if (main[0]) return { rel: main[0].path, section: sec };
 
-  const rel = `wiki/topics/${topic}.md`;
   return {
-    rel,
-    section: kindSection(k),
+    rel: topicPath(topic),
+    section: sec,
     create: () => serialize({ type: "topic", tags: [topic], sources: [], created: today(), updated: today() }, `# ${title(topic)}\n`),
   };
 }
@@ -142,7 +144,7 @@ export async function remember(kb: Kb, args: RememberArgs, opts: Options): Promi
       (p) =>
         p.path === target.rel ||
         p.path.startsWith("memory/") ||
-        (topic !== undefined && (p.name === topic || p.name === `${topic}-decisions`)),
+        (topic !== undefined && (p.name === topic || topicOf(p.path) === topic)),
     );
     const hits: Array<{ rel: string; i: number }> = [];
     for (const p of scope) for (const i of new Doc(p.text).openMatches(args.supersedes)) hits.push({ rel: p.path, i });
@@ -153,7 +155,7 @@ export async function remember(kb: Kb, args: RememberArgs, opts: Options): Promi
     }
     const old = hits[0];
     const oldDoc = load(old.rel);
-    const oldKind = old.rel === DEDICATED.idea ? "idea" : oldDoc.sectionKindOf(old.i, opts.lang);
+    const oldKind = old.rel === DEDICATED.idea ? "idea" : (oldDoc.sectionKindOf(old.i, opts.lang) ?? (isDecisionsPage(old.rel) ? "decision" : null));
     const note =
       kind === "decision" && oldKind === "idea" ? L.becameDecision : kind === "rejected" ? L.rejectedOn : L.superseded;
     const oldText = oldDoc.strike(old.i, `${note} ${today()}`);
@@ -175,14 +177,25 @@ export async function remember(kb: Kb, args: RememberArgs, opts: Options): Promi
     if (stale.length) notes.push(`These pages still mention the old entry, update them too: ${stale.map((p) => `[[${p.name}]] (${p.path})`).join(", ")}`);
   }
 
-  if (!placed) load(target.rel).insert(entry, target.section);
+  let where = target.section ? ` (section ${target.section.title})` : "";
+  if (!placed) {
+    const doc = load(target.rel);
+    // A decisions page keeps its main list at the top, unless it already has a Decisions heading
+    if (target.top && (!target.section || doc.findHeading(target.section.names) === -1)) {
+      doc.insertTop(entry, kind as SectionKind, opts.lang);
+      where = " (main list)";
+    } else doc.insert(entry, target.section);
+  }
 
   for (const [rel, doc] of docs) await kb.writeAtomic(rel, setFrontmatterField(doc.toString(), "updated", today()));
   const name = target.rel.split("/").pop()!.slice(0, -3);
   await kb.appendLog(args.agent ?? "ai", "memory", `${kind}: ${short(text)} -> [[${name}]]`);
 
-  notes.unshift(`Saved as ${kind} in ${target.rel}${target.section ? ` (section ${target.section.title})` : ""}: ${entry}`);
-  if (created.has(target.rel)) notes.push(`${target.rel} is a new page: link [[${name}]] from index.md.`);
+  notes.unshift(`Saved as ${kind} in ${target.rel}${where}: ${entry}`);
+  if (created.has(target.rel)) {
+    await addToIndex(kb, { name, path: target.rel, type: target.rel.startsWith("memory/") ? "memory" : "topic" }, opts.lang);
+    notes.push(`${target.rel} is a new page, added to index.md.`);
+  }
   return notes.join("\n");
 }
 
@@ -267,7 +280,7 @@ export async function timeline(kb: Kb, from: string, to?: string, topic?: string
     if (p.path.startsWith("journal/") && ISO.test(p.name) && inRange(p.name)) {
       if (about(p.body)) add(p.name, `Journal (${p.path}):\n${p.body.trim().replace(/^#\s.*\n?/, "").trim()}`, 0);
     } else if (isKnowledge(p)) {
-      const onTopic = !t || p.name === t || p.name === `${t}-decisions`;
+      const onTopic = !t || p.name === t || topicOf(p.path) === t;
       for (const line of p.body.split("\n")) {
         const d = entryDate(line);
         if (d && inRange(d) && (onTopic || about(line))) add(d, `[[${p.name}]] ${line.trim()}`, 1);
@@ -302,5 +315,3 @@ export function openEntries(pages: Page[], kind: SectionKind, lang: Lang): Array
   }
   return out;
 }
-
-export { SECTION_KINDS };

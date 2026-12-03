@@ -8,11 +8,16 @@ This is the user's long-term memory. Nothing is forgotten: every entry has a kin
 - decision: a lasting choice the user made. preference: how they want you to work or talk to them. fact: something true about them or their world. rejected: an idea they turned down, with the reason. Save these the moment the user says them (saying it is confirming it). Never save your own suggestion as one of these.
 - idea: something discussed and not decided, by the user or by you. Save it without asking.
 - todo: something left to do.
-- Pass topic when the entry belongs to one (health, home, a trip, a project name): Recall picks the page and the section. Without a topic it goes to memory/.
+- Pass topic when the entry belongs to one (health, home, a trip, a person, a project name): Recall picks the page and the section. Without a topic it goes to memory/, which holds only what is about the user in general.
 - Include the reason when the user gives one. It is what tells, months later, whether a decision still holds.
 - When something changes, pass supersedes with a quoted piece of the old entry. Use the same way to turn an idea into a decision or a rejection.
 - One fact lives on one page. Elsewhere, link to it with [[page]].
 - Never save secrets, source code or small talk.
+
+### Where pages live
+- Every topic is a folder: wiki/<topic>/<topic>.md is its main page, wiki/<topic>/<topic>-<theme>.md the others (for example <topic>-decisions.md). Everything about a topic stays in its folder.
+- memory/ has only profile, preferences, decisions, ideas and todo.
+- Recall keeps index.md and log.md: new pages are added to the index for you.
 
 ### At the end of a session, or after important work
 Call checkpoint: what was done, what was decided, what is still open, and which to-dos are finished. Then, only if the user said something worth keeping that you have not saved, ask once, in a single question, which of those facts to keep. If there is nothing new, ask nothing.

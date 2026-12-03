@@ -1,6 +1,6 @@
-import { promises as fs } from "node:fs";
 import path from "node:path";
 import { parse as parseYaml } from "yaml";
+import { FolderStorage, Storage } from "./storage.js";
 
 export interface Page {
   name: string; // Basename without .md, the thing wikilinks point to
@@ -13,9 +13,6 @@ export interface Page {
   text: string;
 }
 
-// Folders we never look into
-const SKIP_DIRS = new Set(["node_modules", "graphify-out", "attachments"]);
-
 export const KEBAB = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 // Errors the model caused and can fix, sent back to it as plain text
@@ -25,10 +22,6 @@ export class ToolError extends Error {}
 export function today(): string {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
-export function toPosix(p: string): string {
-  return p.split(path.sep).join("/");
 }
 
 export function parseFrontmatter(text: string): {
@@ -91,29 +84,29 @@ export function extractLinks(text: string): string[] {
 }
 
 export class Kb {
-  constructor(public readonly root: string) {}
+  readonly storage: Storage;
 
-  abs(rel: string): string {
-    return path.join(this.root, ...rel.split("/"));
+  // A folder path is the common case; anything else (a cloud drive, a test double) passes a Storage
+  constructor(storage: Storage | string) {
+    this.storage = typeof storage === "string" ? new FolderStorage(storage) : storage;
+  }
+
+  get label(): string {
+    return this.storage.label;
   }
 
   // Scanning on every call is fine for a few thousand files and means we never serve stale data
   async pages(): Promise<Page[]> {
-    const files: string[] = [];
-    const walk = async (dir: string) => {
-      for (const e of await fs.readdir(dir, { withFileTypes: true })) {
-        if (e.name.startsWith(".") || SKIP_DIRS.has(e.name)) continue;
-        const full = path.join(dir, e.name);
-        if (e.isDirectory()) await walk(full);
-        else if (e.isFile() && e.name.toLowerCase().endsWith(".md")) files.push(full);
-      }
-    };
-    await walk(this.root);
-    return Promise.all(files.map((f) => this.load(toPosix(path.relative(this.root, f)))));
+    const files = (await this.storage.list()).filter((f) => f.toLowerCase().endsWith(".md") && !f.startsWith("attachments/"));
+    return Promise.all(files.map((f) => this.load(f)));
+  }
+
+  async files(): Promise<string[]> {
+    return this.storage.list();
   }
 
   async load(rel: string): Promise<Page> {
-    const text = await fs.readFile(this.abs(rel), "utf8");
+    const text = await this.storage.read(rel);
     const fm = parseFrontmatter(text);
     return {
       name: path.posix.basename(rel, ".md"),
@@ -127,13 +120,8 @@ export class Kb {
     };
   }
 
-  async exists(rel: string): Promise<boolean> {
-    try {
-      await fs.access(this.abs(rel));
-      return true;
-    } catch {
-      return false;
-    }
+  exists(rel: string): Promise<boolean> {
+    return this.storage.exists(rel);
   }
 
   // Accepts a page name ("decisions"), a wikilink ("[[decisions]]") or a path ("memory/decisions.md")
@@ -155,25 +143,17 @@ export class Kb {
     return pages.filter((p) => p.name.toLowerCase() !== n && p.path !== "log.md" && p.links.includes(n));
   }
 
-  // Write to a temp file and rename, so a crash never leaves half a page
-  async writeAtomic(rel: string, content: string): Promise<void> {
-    const target = this.abs(rel);
-    await fs.mkdir(path.dirname(target), { recursive: true });
-    const tmp = `${target}.${process.pid}.${Date.now()}.tmp`;
-    await fs.writeFile(tmp, content, "utf8");
-    await fs.rename(tmp, target);
+  writeAtomic(rel: string, content: string): Promise<void> {
+    return this.storage.write(rel, content);
   }
 
   async appendLog(agent: string, kind: string, description: string): Promise<void> {
     const line = `- ${today()} [${agent}] ${kind}: ${description.replace(/\s*\n\s*/g, " ")}\n`;
-    const logPath = this.abs("log.md");
     let prefix = "";
-    try {
-      const current = await fs.readFile(logPath, "utf8");
+    if (await this.storage.exists("log.md")) {
+      const current = await this.storage.read("log.md");
       if (current.length && !current.endsWith("\n")) prefix = "\n";
-    } catch {
-      // No log yet, appendFile creates it
     }
-    await fs.appendFile(logPath, prefix + line, "utf8");
+    await this.storage.append("log.md", prefix + line);
   }
 }

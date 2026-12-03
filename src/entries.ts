@@ -61,6 +61,18 @@ export class Doc {
     return this.insertAt(at, entry);
   }
 
+  // For pages that hold one kind of entry, like memory/decisions.md or <topic>-decisions.md: the main list
+  // has no heading of its own, so the entry goes before the first section of another kind
+  insertTop(entry: string, kind: SectionKind, lang: Lang): number {
+    const h = this.lines.findIndex((l, i) => i >= this.bodyStart && /^#{2,6}\s/.test(l) && ![null, kind].includes(kindOfHeading(l, lang)));
+    if (h === -1) return this.insert(entry, null);
+    let at = h;
+    while (at > this.bodyStart && this.lines[at - 1].trim() === "") at--;
+    // Keep a blank line before the next heading
+    if (at === h) this.lines.splice(at, 0, "");
+    return this.insertAt(at, entry);
+  }
+
   insertAt(at: number, entry: string): number {
     // Markdown wants a blank line between a heading and a list
     if (HEADING.test(this.lines[at - 1] ?? "")) this.lines.splice(at++, 0, "");

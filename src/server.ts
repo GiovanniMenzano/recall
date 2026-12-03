@@ -1,10 +1,11 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { Kb, ToolError } from "./kb.js";
+import { Storage } from "./storage.js";
 import { Options, checkpoint, remember, timeline } from "./memory.js";
 import { lint, orient, read, search, write } from "./tools.js";
 
-export const VERSION = "0.2.0";
+export const VERSION = "0.3.0";
 
 // Short on purpose: some clients ignore instructions, so the full protocol comes back from orient
 // and every rule that matters is repeated in a tool description
@@ -18,8 +19,10 @@ const INSTRUCTIONS = `Recall is the user's long-term memory: Markdown pages they
 const AGENT = z.string().optional().describe("Your name for the log, for example claude-code, codex, gemini, cursor.");
 const DATE = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
 
-export function createServer(root: string, opts: Options): McpServer {
-  const kb = new Kb(root);
+// One server per knowledge base and no global state, so the same code can serve a local folder over stdio
+// or, later, many users over HTTP
+export function createServer(storage: Storage | string, opts: Options): McpServer {
+  const kb = new Kb(storage);
   const server = new McpServer({ name: "recall", version: VERSION }, { instructions: INSTRUCTIONS });
 
   // Tool errors go back to the model as text, so it can fix the call and retry
@@ -91,10 +94,10 @@ export function createServer(root: string, opts: Options): McpServer {
       inputSchema: {
         kind: z.enum(["decision", "preference", "fact", "idea", "rejected", "todo"]).describe("What this entry is."),
         text: z.string().describe("The entry in one or two sentences, in the user's language. Include the reason if the user gave one."),
-        topic: z.string().optional().describe("Topic page, lowercase-with-dashes: e.g. health, home, greece-trip, or a project name. For a fact, the memory page (profile, health...)."),
+        topic: z.string().optional().describe("The topic it belongs to, lowercase-with-dashes: e.g. health, home, greece-trip, a person or a project name. Leave it out for things about the user in general."),
         confirmed_by_user: z.boolean().optional().describe("True if the user said or confirmed it. Required for decision, preference, fact and rejected."),
         supersedes: z.string().optional().describe("A quoted piece of the older entry this one replaces, promotes or rejects."),
-        section: z.string().optional().describe("Rarely needed: a heading to put it under, for preference and fact pages."),
+        section: z.string().optional().describe("Rarely needed: a heading to put it under instead of the usual one for its kind."),
         agent: AGENT,
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
@@ -146,18 +149,21 @@ export function createServer(root: string, opts: Options): McpServer {
       description:
         "Create or replace a whole page in wiki/, memory/ or index.md. Read the page first if it exists, then send the full new text. " +
         "Use it for pages and summaries; for a single entry use remember instead. " +
-        "Pages need a frontmatter block with at least type and tags; created, updated and sources are filled in for you. " +
-        "File names are lowercase-with-dashes and unique. The server logs the change and tells you which pages link here. " +
+        "Every topic is a folder: wiki/<topic>/<topic>.md, plus wiki/<topic>/<topic>-<theme>.md for its other pages. " +
+        "memory/ holds only profile, preferences, decisions, ideas and todo. " +
+        "Pages need a frontmatter block with type (topic, project, person, tool, concept or synthesis) and tags; " +
+        "created, updated and sources are filled in for you, and an optional description goes into the index. " +
+        "File names are lowercase-with-dashes and unique. New pages are added to index.md, the change is logged, and you are told which pages link here. " +
         "raw/ cannot be written: sources are kept as they arrived.",
       inputSchema: {
-        path: z.string().describe("Path relative to the memory folder, e.g. 'wiki/topics/greece-trip.md'."),
+        path: z.string().describe("Path relative to the memory folder, e.g. 'wiki/greece-trip/greece-trip.md'."),
         content: z.string().describe("The full page, frontmatter included."),
         summary: z.string().optional().describe("One line for the log: what changed and why."),
         agent: AGENT,
       },
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
-    (args) => run(() => write(kb, args)),
+    (args) => run(() => write(kb, args, opts)),
   );
 
   server.registerTool(
@@ -165,7 +171,7 @@ export function createServer(root: string, opts: Options): McpServer {
     {
       title: "Health check",
       description:
-        "Check the memory: secrets, broken links, duplicate names, frontmatter, orphan pages, pages missing from the index, " +
+        "Check the memory: secrets, files outside the standard layout, broken links, duplicate names, frontmatter, orphan pages, pages missing from the index, " +
         "sources waiting to be ingested, stale pages, ideas waiting too long for a decision. Use it when asked to check or tidy up, or after big changes. Changes nothing.",
       inputSchema: {
         stale_days: z.number().int().min(1).optional().describe("Pages older than this many days are reported. Default 180."),

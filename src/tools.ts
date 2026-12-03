@@ -4,10 +4,13 @@ import { findSecrets } from "./secrets.js";
 import { Options, openEntries } from "./memory.js";
 import { MANUAL } from "./manual.js";
 import { entryDate } from "./entries.js";
+import { addToIndex } from "./catalog.js";
+import { MEMORY_PAGES, WIKI_TYPES, foreignEntries, isMemoryPage, topicOf } from "./layout.js";
 
 export type { Options };
 
 const REQUIRED_KEYS = ["type", "tags", "sources", "created", "updated"];
+const LAYOUT = "Outside the standard layout (docs/kb-format.md)";
 
 export { ToolError };
 
@@ -40,7 +43,7 @@ function wrapUntrusted(p: Page): string {
 
 export async function orient(kb: Kb, opts: Options): Promise<string> {
   const pages = await kb.pages();
-  const out: string[] = [`# Knowledge base at ${kb.root}`, MANUAL];
+  const out: string[] = [`# Knowledge base at ${kb.label}`, MANUAL];
 
   const rules = pages.find((p) => p.path === "AGENTS.md");
   if (rules) out.push(`## Rules (AGENTS.md)\n${rules.text.trim()}`);
@@ -168,6 +171,18 @@ function checkWritablePath(rel: string): string {
   if (!(clean === "index.md" || clean.startsWith("wiki/") || clean.startsWith("memory/"))) {
     throw new ToolError("You can write only to wiki/, memory/ or index.md. log.md is kept by the server.");
   }
+  const name = path.posix.basename(clean, ".md");
+  if (clean.startsWith("wiki/") && KEBAB.test(name) && !topicOf(clean)) {
+    throw new ToolError(
+      `Pages live in the folder of their topic: wiki/<topic>/<topic>.md for the main page, wiki/<topic>/<topic>-<theme>.md for the others. ` +
+        `For example wiki/${name}/${name}.md.`,
+    );
+  }
+  if (clean.startsWith("memory/") && !isMemoryPage(clean)) {
+    throw new ToolError(
+      `memory/ holds only ${MEMORY_PAGES.map((p) => `${p}.md`).join(", ")}. Anything about a topic goes in wiki/<topic>/, or use remember with a topic.`,
+    );
+  }
   return clean;
 }
 
@@ -178,7 +193,7 @@ export interface WriteArgs {
   agent?: string;
 }
 
-export async function write(kb: Kb, args: WriteArgs): Promise<string> {
+export async function write(kb: Kb, args: WriteArgs, opts: Options = { lang: "en" }): Promise<string> {
   const rel = checkWritablePath(args.path);
   const name = path.posix.basename(rel, ".md");
   const isPage = rel !== "index.md";
@@ -191,6 +206,8 @@ export async function write(kb: Kb, args: WriteArgs): Promise<string> {
 
   const pages = await kb.pages();
   const existing = pages.find((p) => p.path === rel);
+  let type: unknown;
+  let description: unknown;
   if (isPage) {
     if (!KEBAB.test(name)) {
       throw new ToolError(`Invalid file name "${name}.md": use lowercase-with-dashes, for example "${name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}.md".`);
@@ -200,11 +217,16 @@ export async function write(kb: Kb, args: WriteArgs): Promise<string> {
 
     const fm = parseFrontmatter(content);
     if (!fm.hasFrontmatter) {
-      throw new ToolError(`The page needs a frontmatter block at the top:\n---\ntype: concept\ntags: []\nsources: []\ncreated: ${today()}\nupdated: ${today()}\n---`);
+      throw new ToolError(`The page needs a frontmatter block at the top:\n---\ntype: topic\ntags: []\nsources: []\ncreated: ${today()}\nupdated: ${today()}\n---`);
     }
     if (fm.error) throw new ToolError(`The frontmatter is not valid YAML: ${fm.error}`);
     const missing = ["type", "tags"].filter((k) => fm.data[k] === undefined);
     if (missing.length) throw new ToolError(`The frontmatter is missing: ${missing.join(", ")}.`);
+    if (rel.startsWith("wiki/") && !WIKI_TYPES.includes(String(fm.data.type))) {
+      throw new ToolError(`type must be one of: ${WIKI_TYPES.join(", ")}. A project is a topic with a code repository.`);
+    }
+    type = fm.data.type;
+    description = fm.data.description;
 
     const created = (existing?.data.created as string | undefined) ?? today();
     content = setFrontmatterField(content, "created", String(created), true);
@@ -217,16 +239,16 @@ export async function write(kb: Kb, args: WriteArgs): Promise<string> {
   if (isPage) {
     await kb.appendLog(args.agent ?? "ai", "edit", `${args.summary ?? (existing ? "updated" : "created")} -> [[${name}]]`);
   }
+  const indexed = isPage && !existing && (await addToIndex(kb, { name, path: rel, type, description }, opts.lang));
 
   // Report what the model should look at next
   const after = await kb.pages();
   const names = new Set(after.map((p) => p.name.toLowerCase()));
-  const notes = [`${existing ? "Updated" : "Created"} ${rel}.`];
+  const notes = [`${existing ? "Updated" : "Created"} ${rel}.${indexed ? " Added to index.md." : ""}`];
   const broken = [...new Set(extractLinks(content).filter((l) => !names.has(l)))];
   if (broken.length) notes.push(`Broken links (no such page): ${broken.map((l) => `[[${l}]]`).join(", ")}`);
   if (isPage) {
     const back = kb.backlinks(name, after);
-    if (!existing && !back.length) notes.push(`Nothing links to [[${name}]] yet: add it to index.md or link it from a related page.`);
     if (existing && back.length) notes.push(`These pages link here, check they still agree with your change: ${linkList(back)}`);
   }
   return notes.join("\n");
@@ -241,6 +263,7 @@ export async function lint(kb: Kb, opts: Options, staleDays = 180, ideaDays = 30
   const issues: Record<string, string[]> = {
     "Secrets (remove now)": [],
     "Broken links": [],
+    [LAYOUT]: [],
     "Duplicate page names": [],
     "Frontmatter problems": [],
     "File names not lowercase-with-dashes": [],
@@ -258,14 +281,25 @@ export async function lint(kb: Kb, opts: Options, staleDays = 180, ideaDays = 30
     if (secrets.length) add("Secrets (remove now)", `${p.path}: ${secrets.join(", ")}`);
   }
 
-  for (const p of pages.filter((p) => !isRaw(p))) {
+  // The log is history: a page merged or renamed later must not turn old lines into errors
+  for (const p of pages.filter((p) => !isRaw(p) && p.path !== "log.md")) {
     const broken = [...new Set(p.links.filter((l) => !names.has(l)))];
     if (broken.length) add("Broken links", `${p.path}: ${broken.map((l) => `[[${l}]]`).join(", ")}`);
   }
 
-  // skills/ has many SKILL.md files and READMEs are everywhere, raw/ is not ours to rename
+  // Files the format does not know are the user's business, and raw/ is not ours to rename
+  const foreign = foreignEntries(await kb.files());
+  const inLayout = (p: Page) => !isRaw(p) && !foreign.some((f) => (f.endsWith("/") ? p.path.startsWith(f) : p.path === f));
+  for (const f of foreign) add(LAYOUT, `${f} is not part of the format: move it into a topic or keep it on purpose`);
+  for (const p of pages.filter((p) => p.path.startsWith("wiki/") && !topicOf(p.path))) {
+    add(LAYOUT, `${p.path}: pages go in wiki/<topic>/<topic>.md or wiki/<topic>/<topic>-<theme>.md`);
+  }
+  for (const p of pages.filter((p) => p.path.startsWith("memory/") && !isMemoryPage(p.path))) {
+    add(LAYOUT, `${p.path}: memory/ holds only ${MEMORY_PAGES.join(", ")}`);
+  }
+
   const byName = new Map<string, string[]>();
-  for (const p of pages.filter((p) => !isRaw(p) && !p.path.startsWith("skills/") && p.name.toLowerCase() !== "readme")) {
+  for (const p of pages.filter(inLayout)) {
     const k = p.name.toLowerCase();
     byName.set(k, [...(byName.get(k) ?? []), p.path]);
   }
@@ -278,6 +312,9 @@ export async function lint(kb: Kb, opts: Options, staleDays = 180, ideaDays = 30
     else {
       const missing = REQUIRED_KEYS.filter((k) => p.data[k] === undefined);
       if (missing.length) add("Frontmatter problems", `${p.path}: missing ${missing.join(", ")}`);
+      if (p.path.startsWith("wiki/") && p.data.type !== undefined && !WIKI_TYPES.includes(String(p.data.type))) {
+        add("Frontmatter problems", `${p.path}: type "${p.data.type}" is not one of ${WIKI_TYPES.join(", ")}`);
+      }
     }
     if (!KEBAB.test(p.name)) add("File names not lowercase-with-dashes", p.path);
 
