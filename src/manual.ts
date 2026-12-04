@@ -1,5 +1,17 @@
 // The memory protocol as the model reads it. orient returns it once per conversation,
 // so the tool descriptions and the server instructions can stay short.
+import { Lang } from "./labels.js";
+
+export const LANG_NAMES: Record<Lang, string> = { en: "English", it: "Italian" };
+
+// Shown by orient while the memory is empty. The person may have never heard of Recall, so keep it light
+export const FIRST_CONVERSATION = `## This memory is new
+This is the first conversation with this memory, and the user may not know what it is. Answer what they asked first, if they asked something. Then, in the same reply:
+- Say in one or two plain sentences that from now on you will remember what matters to them, saved on their own computer, where they can read and change it whenever they want.
+- Ask at most three short questions, all in one message: what to call them, what they would like you to remember (work, health, home, family, studies, hobbies...), and how they like you to talk to them.
+- Use their language and no technical words: no "MCP", "Markdown", "files" or "tools" unless they use them first.
+Save each answer with remember as soon as you get it: their name and facts about them as fact, how to talk to them as preference, and what they want remembered under a topic. If they would rather skip, drop it and learn as you go.`;
+
 export const MANUAL = `## How to use this memory
 
 This is the user's long-term memory. Nothing is forgotten: every entry has a kind and a date, and old entries are struck through, never deleted. Write entries in the user's language.

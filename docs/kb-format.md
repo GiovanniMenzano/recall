@@ -21,6 +21,8 @@ attachments/    images and other files linked from pages
 
 Nothing else belongs at the top level. Files and folders the user adds are left alone; `lint` lists them so they can be moved or kept on purpose. Hidden files and folders (starting with a dot, like `.git` or `.obsidian`) are ignored.
 
+When Recall starts on a folder that does not exist or has no pages, it creates the base files: `README.md` in the memory language, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `index.md` and `log.md`. The other folders appear when the first page needs them. Recall never overwrites a file that exists.
+
 ## Topics
 
 A topic is anything the user wants to remember things about: their health, the house, a trip, a person, a tool, a concept, a code project.
@@ -81,4 +83,4 @@ Old entries are struck through with a note and a date, never deleted. On a topic
 
 ## Migration
 
-`recall-kb migrate --kb <folder>` shows how to bring an older or hand-made knowledge base to this format, and `--apply` does it. It moves pages into topic folders and lists what it cannot decide alone.
+`recall-kb migrate --kb <folder>` shows how to bring an older or hand-made knowledge base to this format, and `--apply` does it. It moves pages into topic folders, adds the missing base files and lists what it cannot decide alone.

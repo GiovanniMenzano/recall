@@ -6,6 +6,7 @@ import { VERSION, createServer } from "./server.js";
 import { LANGS, parseLang } from "./labels.js";
 import { Kb } from "./kb.js";
 import { applyMigration, describePlan, planMigration } from "./migrate.js";
+import { ensureBaseFiles, initIfEmpty } from "./templates.js";
 
 const USAGE = `Usage:
   recall-kb --kb <folder> [--lang ${LANGS.join("|")}]     serve the memory over MCP (stdio)
@@ -26,10 +27,12 @@ async function kbFolder(): Promise<string> {
   }
   const root = path.resolve(kbArg);
   const stat = await fs.stat(root).catch(() => null);
-  if (!stat?.isDirectory()) {
-    console.error(`Knowledge base folder not found: ${root}`);
+  if (stat && !stat.isDirectory()) {
+    console.error(`Not a folder: ${root}`);
     process.exit(1);
   }
+  // A folder that does not exist yet is where the user wants a new memory
+  if (!stat) await fs.mkdir(root, { recursive: true });
   return root;
 }
 
@@ -43,22 +46,26 @@ async function main() {
     return;
   }
 
+  // Language of the few labels and base files Recall writes; the model writes everything else
+  const lang = parseLang(arg("lang") ?? process.env.RECALL_LANG);
+
   if (process.argv[2] === "migrate") {
     const kb = new Kb(await kbFolder());
     const plan = await planMigration(kb);
     console.log(describePlan(plan));
     if (!process.argv.includes("--apply")) {
-      if (plan.moves.length) console.log("\nNothing changed yet. Run again with --apply to move the pages.");
+      console.log("\nNothing changed yet. Run again with --apply to move the pages and add the missing base files.");
       return;
     }
     await applyMigration(kb, plan);
-    console.log(`\nDone: ${plan.moves.length} pages moved. Links keep working, they point to page names.`);
+    const created = await ensureBaseFiles(kb, lang);
+    console.log(`\nDone: ${plan.moves.length} pages moved${created.length ? `, created ${created.join(", ")}` : ""}. Links keep working, they point to page names.`);
     return;
   }
 
   const root = await kbFolder();
-  // Language of the few labels Recall writes into pages; the model writes everything else
-  const lang = parseLang(arg("lang") ?? process.env.RECALL_LANG);
+  const kb = new Kb(root);
+  if (await initIfEmpty(kb, lang)) console.error(`Recall: new memory created in ${root}`);
 
   // stdout belongs to the MCP protocol, so anything for humans goes to stderr
   const server = createServer(root, { lang });

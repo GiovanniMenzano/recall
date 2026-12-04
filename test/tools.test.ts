@@ -9,6 +9,7 @@ import { createServer } from "../src/server.js";
 import { lint, orient, read, search, write } from "../src/tools.js";
 import { checkpoint, remember, timeline } from "../src/memory.js";
 import { applyMigration, planMigration } from "../src/migrate.js";
+import { ensureBaseFiles, initIfEmpty } from "../src/templates.js";
 
 const EN = { lang: "en" as const };
 const IT = { lang: "it" as const };
@@ -52,13 +53,44 @@ describe("links", () => {
 });
 
 describe("orient", () => {
-  it("returns rules, index, memory, log and pending sources", async () => {
-    const out = await orient(kb, EN);
-    expect(out).toContain("Be nice.");
+  it("returns index, memory, log and pending sources, without AGENTS.md", async () => {
+    const out = await orient(kb, IT);
+    expect(out).toContain("Pages are written in Italian.");
+    expect(out).not.toContain("Be nice.");
+    expect(out).not.toContain("This memory is new");
     expect(out).toContain("[[graphify]]");
     expect(out).toContain("Use Vim for everything");
     expect(out).toContain("[human] edit: start");
     expect(out).toContain("raw/2026-01-01-clip.md");
+  });
+});
+
+describe("first start", () => {
+  it("sets up an empty folder and welcomes the user", async () => {
+    const empty = await fs.mkdtemp(path.join(os.tmpdir(), "recall-new-"));
+    try {
+      const fresh = new Kb(empty);
+      expect(await initIfEmpty(fresh, "it")).toBe(true);
+      const files = await fresh.files();
+      expect(files.sort()).toEqual(["AGENTS.md", "CLAUDE.md", "GEMINI.md", "README.md", "index.md", "log.md"]);
+      expect(await fs.readFile(path.join(empty, "README.md"), "utf8")).toContain("# La tua memoria");
+      expect(await fs.readFile(path.join(empty, "index.md"), "utf8")).toMatch(/type: index[\s\S]*# Indice/);
+      expect(await fs.readFile(path.join(empty, "log.md"), "utf8")).toMatch(/\[recall\] edit: created this memory/);
+      expect(await initIfEmpty(fresh, "it")).toBe(false);
+
+      expect(await orient(fresh, IT)).toContain("## This memory is new");
+      await remember(fresh, { kind: "fact", text: "Si chiama Anna.", confirmed_by_user: true }, IT);
+      expect(await orient(fresh, IT)).not.toContain("## This memory is new");
+      expect(await lint(fresh, IT)).toContain("No problems found");
+    } finally {
+      await fs.rm(empty, { recursive: true, force: true });
+    }
+  });
+
+  it("adds missing base files without touching the ones that exist", async () => {
+    const created = await ensureBaseFiles(kb, "en");
+    expect(created.sort()).toEqual(["CLAUDE.md", "GEMINI.md", "README.md"]);
+    expect(await get("AGENTS.md")).toBe("# Rules\nBe nice.\n");
   });
 });
 

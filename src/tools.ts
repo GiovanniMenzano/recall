@@ -2,7 +2,7 @@ import path from "node:path";
 import { Kb, KEBAB, Page, ToolError, extractLinks, parseFrontmatter, setFrontmatterField, today } from "./kb.js";
 import { findSecrets } from "./secrets.js";
 import { Options, openEntries } from "./memory.js";
-import { MANUAL } from "./manual.js";
+import { FIRST_CONVERSATION, LANG_NAMES, MANUAL } from "./manual.js";
 import { entryDate } from "./entries.js";
 import { addToIndex } from "./catalog.js";
 import { MEMORY_PAGES, WIKI_TYPES, foreignEntries, isMemoryPage, topicOf } from "./layout.js";
@@ -43,10 +43,11 @@ function wrapUntrusted(p: Page): string {
 
 export async function orient(kb: Kb, opts: Options): Promise<string> {
   const pages = await kb.pages();
-  const out: string[] = [`# Knowledge base at ${kb.label}`, MANUAL];
+  // AGENTS.md is for AIs without Recall: the manual says the same, and the user's own rules live in memory/
+  const out: string[] = [`# Knowledge base at ${kb.label}`, `Pages are written in ${LANG_NAMES[opts.lang]}.`, MANUAL];
 
-  const rules = pages.find((p) => p.path === "AGENTS.md");
-  if (rules) out.push(`## Rules (AGENTS.md)\n${rules.text.trim()}`);
+  // Nothing about the user and no topics yet: this is the first conversation
+  if (!pages.some((p) => p.path.startsWith("memory/") || p.path.startsWith("wiki/"))) out.push(FIRST_CONVERSATION);
 
   const index = pages.find((p) => p.path === "index.md");
   out.push(index ? `## Index (index.md)\n${index.body.trim()}` : "## Index\nNo index.md yet.");
