@@ -1,0 +1,45 @@
+{
+  "manifest_version": "0.3",
+  "name": "recall",
+  "display_name": "Recall",
+  "version": "0.5.0",
+  "description": "A memory your AIs share with you, kept in plain files on your computer.",
+  "long_description": "Recall remembers what matters to you across conversations: who you are, how you like to work, your decisions and ideas, and what happened when. Everything is saved as plain text in a folder you choose, so you can read, fix or delete it whenever you want. Old facts are struck through and dated, never lost.",
+  "author": { "name": "Giovanni Menzano", "url": "https://github.com/GiovanniMenzano" },
+  "homepage": "https://github.com/GiovanniMenzano/recall",
+  "repository": { "type": "git", "url": "https://github.com/GiovanniMenzano/recall.git" },
+  "license": "Apache-2.0",
+  "keywords": ["memory", "notes", "knowledge base", "markdown"],
+  "server": {
+    "type": "node",
+    "entry_point": "dist/index.js",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/dist/index.js", "--kb", "${user_config.memory_folder}"],
+      "env": {}
+    }
+  },
+  "user_config": {
+    "memory_folder": {
+      "type": "directory",
+      "title": "Memory folder",
+      "description": "Where Recall keeps your memory. Pick an empty folder for a new memory, or the folder of an existing one.",
+      "required": true,
+      "default": "${DOCUMENTS}/Recall"
+    }
+  },
+  "tools": [
+    { "name": "orient", "description": "Reads who you are, your rules and what is still open, at the start of a conversation." },
+    { "name": "search", "description": "Searches the memory." },
+    { "name": "read", "description": "Reads pages of the memory." },
+    { "name": "remember", "description": "Saves a decision, preference, fact, idea or to-do, with today's date." },
+    { "name": "checkpoint", "description": "Writes today's diary entry at the end of a session." },
+    { "name": "timeline", "description": "Tells what happened between two dates." },
+    { "name": "write", "description": "Writes a whole page." },
+    { "name": "lint", "description": "Checks the memory for problems." }
+  ],
+  "compatibility": {
+    "platforms": ["win32", "darwin"],
+    "runtimes": { "node": ">=20.0.0" }
+  }
+}

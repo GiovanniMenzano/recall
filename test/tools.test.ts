@@ -10,6 +10,9 @@ import { lint, orient, read, search, write } from "../src/tools.js";
 import { checkpoint, remember, timeline } from "../src/memory.js";
 import { applyMigration, planMigration } from "../src/migrate.js";
 import { ensureBaseFiles, initIfEmpty } from "../src/templates.js";
+import { App, configure, knownApps } from "../src/apps.js";
+import { setup } from "../src/setup.js";
+import { parseLang } from "../src/labels.js";
 
 const EN = { lang: "en" as const };
 const IT = { lang: "it" as const };
@@ -352,6 +355,68 @@ describe("migrate", () => {
     expect(out).not.toContain("Broken links");
     expect(out).not.toContain("pages go in wiki/<topic>");
     expect((await planMigration(kb)).moves).toHaveLength(0);
+  });
+});
+
+describe("setup", () => {
+  const launch = { command: "C:\\Program Files\\nodejs\\node.exe", args: ["/x/index.js", "--kb", "/m", "--lang", "it"] };
+  const app = (over: Partial<App>): App => ({
+    id: "t",
+    name: "Test",
+    dir: path.join(root, "app"),
+    file: path.join(root, "app", "mcp.json"),
+    format: "json",
+    key: "mcpServers",
+    entry: (l) => ({ command: l.command, args: l.args }),
+    ...over,
+  });
+
+  it("adds, updates and removes Recall in a JSON config, keeping the rest and a backup", async () => {
+    await put("app/mcp.json", JSON.stringify({ theme: "dark", mcpServers: { other: { command: "x" } } }));
+    const a = app({});
+    expect(await configure(a, launch)).toBe("added");
+    const data = JSON.parse(await get("app/mcp.json"));
+    expect(data.theme).toBe("dark");
+    expect(data.mcpServers.other).toEqual({ command: "x" });
+    expect(data.mcpServers.recall.command).toBe(launch.command);
+    expect(await configure(a, launch)).toBe("updated");
+    expect(JSON.parse(await get("app/mcp.json.before-recall")).mcpServers.recall).toBeUndefined();
+    expect(await configure(a, null)).toBe("removed");
+    expect(JSON.parse(await get("app/mcp.json")).mcpServers).toEqual({ other: { command: "x" } });
+    expect(await configure(a, null)).toBe("absent");
+    await put("app/mcp.json", "{ not json");
+    await expect(configure(a, launch)).rejects.toThrow(/not valid JSON/);
+  });
+
+  it("writes its own table in a TOML config", async () => {
+    await put("app/config.toml", 'model = "x"\n\n[mcp_servers.recall]\ncommand = "old"\n\n[mcp_servers.other]\ncommand = "y"\n');
+    const a = app({ file: path.join(root, "app", "config.toml"), format: "toml" });
+    expect(await configure(a, launch)).toBe("updated");
+    const text = await get("app/config.toml");
+    expect(text).toContain('model = "x"');
+    expect(text).toContain('[mcp_servers.other]\ncommand = "y"');
+    expect(text).not.toContain('"old"');
+    expect(text).toContain('[mcp_servers.recall]\ncommand = "C:\\\\Program Files\\\\nodejs\\\\node.exe"\nargs = ["/x/index.js", "--kb", "/m", "--lang", "it"]\n');
+    expect(await configure(a, null)).toBe("removed");
+    expect(await get("app/config.toml")).not.toContain("recall");
+  });
+
+  it("connects the apps it finds and names the others", async () => {
+    await fs.mkdir(path.join(root, "home", ".cursor"), { recursive: true });
+    const apps = knownApps(path.join(root, "home")).filter((a) => a.id !== "vscode");
+    const out = await setup({ kbFolder: root, lang: "it", apps });
+    expect(out).toContain("pages in Italian");
+    expect(out).toContain("Cursor: connected");
+    expect(out).toMatch(/Not found: .*Windsurf/);
+    expect(out).toContain("recall.mcpb");
+    expect(JSON.parse(await get("home/.cursor/mcp.json")).mcpServers.recall.args).toContain(root);
+    expect(await setup({ kbFolder: root, lang: "it", apps, remove: true })).toContain("Cursor: removed");
+  });
+
+  it("reads the language from a locale", () => {
+    expect(parseLang("it-IT")).toBe("it");
+    expect(parseLang("de-DE")).toBe("en");
+    expect(parseLang(undefined)).toBe("en");
   });
 });
 

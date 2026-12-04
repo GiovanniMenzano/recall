@@ -1,0 +1,31 @@
+name: Release
+
+# Pushing a tag like v0.5.0 builds recall-0.5.0.mcpb and attaches it to a GitHub release, so the
+# install guide's download link always has a file behind it
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  mcpb:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run pack:mcpb
+      - name: Attach the bundle to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "Recall ${GITHUB_REF_NAME#v}" --generate-notes
+          cp build/recall-*.mcpb build/recall.mcpb
+          # Also as plain recall.mcpb, so .../releases/latest/download/recall.mcpb always gives the newest one
+          gh release upload "$GITHUB_REF_NAME" build/*.mcpb --clobber

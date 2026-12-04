@@ -69,7 +69,13 @@ export const LABELS: Record<Lang, Labels> = {
 };
 
 export function parseLang(v: string | undefined): Lang {
-  return LANGS.includes(v as Lang) ? (v as Lang) : "en";
+  const code = (v ?? "").toLowerCase().slice(0, 2);
+  return LANGS.includes(code as Lang) ? (code as Lang) : "en";
+}
+
+// The language of the computer, so nobody has to pick one: "it-IT" gives Italian, anything we lack gives English
+export function systemLang(): Lang {
+  return parseLang(Intl.DateTimeFormat().resolvedOptions().locale);
 }
 
 function norm(s: string): string {
