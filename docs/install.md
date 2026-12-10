@@ -13,8 +13,8 @@ You can use more than one app with the same memory: they all read and write the 
 ## Claude Desktop
 
 1. Download [recall.mcpb](https://github.com/GiovanniMenzano/recall/releases/latest/download/recall.mcpb).
-2. Double-click it. Claude Desktop opens and asks to install Recall.
-3. Pick the memory folder. The default is `Documents/Recall`: keep it if this is your first memory, or pick the folder of a memory you already have.
+2. Double-click it: Claude Desktop opens and asks to install Recall. If nothing happens (on some Windows installs the file is not linked to Claude), open Claude Desktop, go to Settings, Extensions, and drag the file into that window.
+3. Leave the memory folder empty: Recall uses the one you chose during setup, or `Documents/Recall` if this is your first memory. Pick a folder only if you want Claude to use a different memory from your other apps.
 4. Start a new chat. Recall introduces itself and asks a couple of questions, which you can skip.
 
 Nothing else to install: Claude Desktop brings everything Recall needs.
@@ -49,7 +49,13 @@ Options:
 - `recall-kb setup --dry-run` shows what it would change without changing anything.
 - `recall-kb setup --remove` disconnects Recall from every app. Your memory folder is not touched.
 
-Setup keeps a copy of each settings file it changes, next to the original, named `<file>.before-recall`.
+The folder and the language are saved in one settings file, `settings.json` in `%APPDATA%\Recall` on Windows, `~/Library/Application Support/Recall` on macOS and `~/.config/recall` on Linux. The apps only know how to start Recall, so to change folder you run setup again with `--kb`, and every app follows.
+
+Setup keeps a copy of each app settings file it changes, next to the original, named `<file>.before-recall`.
+
+### Apps that connect to an address
+
+Some tools connect to a URL instead of starting a program. Run `recall-kb --http` and give them `http://127.0.0.1:7437/mcp` (change the port with `--port`, or with `"port"` in the settings file). Recall answers only requests from your own computer.
 
 ### Claude Code
 

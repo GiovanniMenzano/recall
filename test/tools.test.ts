@@ -13,6 +13,9 @@ import { ensureBaseFiles, initIfEmpty } from "../src/templates.js";
 import { App, configure, knownApps } from "../src/apps.js";
 import { setup } from "../src/setup.js";
 import { parseLang } from "../src/labels.js";
+import { loadSettings, saveSettings } from "../src/settings.js";
+import { allowed, startHttp } from "../src/http.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 const EN = { lang: "en" as const };
 const IT = { lang: "it" as const };
@@ -404,13 +407,30 @@ describe("setup", () => {
   it("connects the apps it finds and names the others", async () => {
     await fs.mkdir(path.join(root, "home", ".cursor"), { recursive: true });
     const apps = knownApps(path.join(root, "home")).filter((a) => a.id !== "vscode");
-    const out = await setup({ kbFolder: root, lang: "it", apps });
+    const settings = path.join(root, "cfg", "settings.json");
+    const out = await setup({ kbFolder: root, lang: "it", apps, settingsFile: settings });
     expect(out).toContain("pages in Italian");
     expect(out).toContain("Cursor: connected");
     expect(out).toMatch(/Not found: .*Windsurf/);
     expect(out).toContain("recall.mcpb");
-    expect(JSON.parse(await get("home/.cursor/mcp.json")).mcpServers.recall.args).toContain(root);
-    expect(await setup({ kbFolder: root, lang: "it", apps, remove: true })).toContain("Cursor: removed");
+    // The apps only know how to start Recall: folder and language live in the settings file
+    const entry = JSON.parse(await get("home/.cursor/mcp.json")).mcpServers.recall;
+    expect(entry.args).not.toContain(root);
+    expect(entry.args).not.toContain("--kb");
+    expect(await loadSettings(settings)).toEqual({ kb: root, lang: "it" });
+    expect(await setup({ kbFolder: root, lang: "it", apps, remove: true, settingsFile: settings })).toContain("Cursor: removed");
+    expect(await loadSettings(settings)).toEqual({ kb: root, lang: "it" });
+  });
+
+  it("keeps settings in one file, merging changes and refusing a broken one", async () => {
+    const file = path.join(root, "cfg", "settings.json");
+    expect(await loadSettings(file)).toEqual({});
+    await saveSettings({ kb: "/a", lang: "en" }, file);
+    expect(await saveSettings({ kb: "/b", port: 9000 }, file)).toEqual({ kb: "/b", lang: "en", port: 9000 });
+    await put("cfg/settings.json", JSON.stringify({ kb: "", lang: "xx", port: 99999 }));
+    expect(await loadSettings(file)).toEqual({});
+    await put("cfg/settings.json", "{ broken");
+    await expect(loadSettings(file)).rejects.toThrow(/not valid JSON/);
   });
 
   it("reads the language from a locale", () => {
@@ -433,5 +453,27 @@ describe("server", () => {
     const res = await client.callTool({ name: "write", arguments: { path: "raw/x.md", content: "x" } });
     expect(res.isError).toBe(true);
     await client.close();
+  });
+
+  it("answers on a local address and refuses requests from elsewhere", async () => {
+    expect(allowed({ host: "127.0.0.1:7437" }, 7437)).toBe(true);
+    expect(allowed({ host: "localhost:7437", origin: "http://localhost:7437" }, 7437)).toBe(true);
+    expect(allowed({ host: "evil.example:7437" }, 7437)).toBe(false);
+    expect(allowed({ host: "127.0.0.1:7437", origin: "https://evil.example" }, 7437)).toBe(false);
+    expect(allowed({ host: "127.0.0.1:7437", origin: "null" }, 7437)).toBe(false);
+
+    const http = await startHttp(root, { lang: "en" }, 0);
+    const port = (http.address() as { port: number }).port;
+    try {
+      const client = new Client({ name: "test", version: "1" });
+      await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`)));
+      const res = await client.callTool({ name: "read", arguments: { pages: ["graphify"] } });
+      expect(JSON.stringify(res.content)).toContain("Builds code graphs");
+      await client.close();
+      const blocked = await fetch(`http://127.0.0.1:${port}/mcp`, { method: "POST", headers: { origin: "https://evil.example", "content-type": "application/json" }, body: "{}" });
+      expect(blocked.status).toBe(403);
+    } finally {
+      http.close();
+    }
   });
 });

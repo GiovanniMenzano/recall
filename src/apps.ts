@@ -23,7 +23,7 @@ export interface App {
 }
 
 // Per-user settings folder of desktop apps
-function appData(): string {
+export function appData(): string {
   if (process.platform === "win32") return process.env.APPDATA ?? path.join(os.homedir(), "AppData", "Roaming");
   if (process.platform === "darwin") return path.join(os.homedir(), "Library", "Application Support");
   return process.env.XDG_CONFIG_HOME ?? path.join(os.homedir(), ".config");

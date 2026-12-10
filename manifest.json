@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "recall",
   "display_name": "Recall",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "A memory your AIs share with you, kept in plain files on your computer.",
   "long_description": "Recall remembers what matters to you across conversations: who you are, how you like to work, your decisions and ideas, and what happened when. Everything is saved as plain text in a folder you choose, so you can read, fix or delete it whenever you want. Old facts are struck through and dated, never lost.",
   "author": { "name": "Giovanni Menzano", "url": "https://github.com/GiovanniMenzano" },
@@ -23,9 +23,8 @@
     "memory_folder": {
       "type": "directory",
       "title": "Memory folder",
-      "description": "Where Recall keeps your memory. Pick an empty folder for a new memory, or the folder of an existing one.",
-      "required": true,
-      "default": "${DOCUMENTS}/Recall"
+      "description": "Leave it empty to use the folder chosen in the Recall app, or Documents/Recall if there is none. Pick a folder only to use a different memory in Claude.",
+      "required": false
     }
   },
   "tools": [
