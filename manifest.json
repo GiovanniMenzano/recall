@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "recall",
   "display_name": "Recall",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "A memory your AIs share with you, kept in plain files on your computer.",
   "long_description": "Recall remembers what matters to you across conversations: who you are, how you like to work, your decisions and ideas, and what happened when. Everything is saved as plain text in a folder you choose, so you can read, fix or delete it whenever you want. Old facts are struck through and dated, never lost.",
   "author": { "name": "Giovanni Menzano", "url": "https://github.com/GiovanniMenzano" },

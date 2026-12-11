@@ -7,6 +7,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { createServer } from "./server.js";
 import { Options } from "./memory.js";
 import { Storage } from "./storage.js";
+import { Dashboard, handleDashboard } from "./dashboard.js";
 
 export const HOST = "127.0.0.1";
 
@@ -32,15 +33,26 @@ function reply(res: http.ServerResponse, status: number, message: string) {
   res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", error: { code: -32000, message }, id: null }));
 }
 
-export function startHttp(storage: Storage | string, opts: Options, port: number): Promise<http.Server> {
+// A fixed memory, or a function that reads the settings at every request, so the server follows a
+// folder changed from the dashboard without restarting
+export type Target = Storage | string | (() => Promise<{ kb: string; opts: Options }>);
+
+export function startHttp(target: Target, opts: Options, port: number, dashboard?: Omit<Dashboard, "mcpUrl">): Promise<http.Server> {
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", `http://${HOST}`);
     // The real port, also when the caller asked for any free one (0)
     const bound = (server.address() as AddressInfo).port;
     if (!allowed(req.headers, bound)) return reply(res, 403, "Recall only answers requests from this computer.");
+    try {
+      if (dashboard && (await handleDashboard(req, res, url, { ...dashboard, mcpUrl: `http://${HOST}:${bound}/mcp` }))) return;
+    } catch (e) {
+      if (!res.headersSent) reply(res, 500, (e as Error).message);
+      return;
+    }
     if (url.pathname !== "/mcp") return reply(res, 404, "Recall listens on /mcp.");
     // Stateless: every request gets its own MCP server, and the files are the only shared state
-    const mcp = createServer(storage, opts);
+    const now = typeof target === "function" ? await target() : { kb: target, opts };
+    const mcp = createServer(now.kb, now.opts);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on("close", () => {
       void transport.close();

@@ -22,3 +22,9 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
+      # The single-file build breaks in ways tests cannot see (bundling, injection), so build it too
+      - if: matrix.node == 24
+        run: npm run build:exe
+      - if: matrix.node == 24
+        shell: bash
+        run: build/exe/recall* --version

@@ -10,7 +10,8 @@ import { lint, orient, read, search, write } from "../src/tools.js";
 import { checkpoint, remember, timeline } from "../src/memory.js";
 import { applyMigration, planMigration } from "../src/migrate.js";
 import { ensureBaseFiles, initIfEmpty } from "../src/templates.js";
-import { App, configure, knownApps } from "../src/apps.js";
+import { App, configure, isConnected, knownApps } from "../src/apps.js";
+import { inspectFolder, moveMemory } from "../src/relocate.js";
 import { setup } from "../src/setup.js";
 import { parseLang } from "../src/labels.js";
 import { loadSettings, saveSettings } from "../src/settings.js";
@@ -431,6 +432,67 @@ describe("setup", () => {
     expect(await loadSettings(file)).toEqual({});
     await put("cfg/settings.json", "{ broken");
     await expect(loadSettings(file)).rejects.toThrow(/not valid JSON/);
+  });
+
+  it("tells which apps already have Recall", async () => {
+    await put("app/mcp.json", JSON.stringify({ mcpServers: { other: {} } }));
+    const a = app({});
+    expect(await isConnected(a)).toBe(false);
+    await configure(a, launch);
+    expect(await isConnected(a)).toBe(true);
+    expect(await isConnected(app({ file: path.join(root, "app", "none.json") }))).toBe(false);
+  });
+
+  it("moves a memory into an empty folder, never into another memory", async () => {
+    const dest = path.join(os.tmpdir(), `recall-moved-${Date.now()}`);
+    const other = await fs.mkdtemp(path.join(os.tmpdir(), "recall-other-"));
+    try {
+      await put(".git/HEAD", "ref: refs/heads/main\n");
+      expect(await inspectFolder(root)).toBe("memory");
+      expect(await inspectFolder(dest)).toBe("missing");
+      await fs.writeFile(path.join(other, "index.md"), "# Index\n");
+      await expect(moveMemory(root, other)).rejects.toThrow(/not empty/);
+      await expect(moveMemory(root, path.join(root, "inside"))).rejects.toThrow(/inside/);
+      const files = await moveMemory(root, dest);
+      expect(files).toBeGreaterThan(5);
+      expect(await fs.readFile(path.join(dest, ".git", "HEAD"), "utf8")).toContain("main");
+      expect(await inspectFolder(root)).toBe("missing");
+      await fs.mkdir(root);
+    } finally {
+      await fs.rm(dest, { recursive: true, force: true });
+      await fs.rm(other, { recursive: true, force: true });
+    }
+  });
+
+  it("serves the dashboard only to whoever has the token", async () => {
+    const settingsFile = path.join(root, "cfg", "settings.json");
+    const home = path.join(root, "home");
+    await fs.mkdir(path.join(home, ".cursor"), { recursive: true });
+    const apps = knownApps(home).filter((a) => a.id !== "vscode");
+    const server = await startHttp(root, { lang: "en" }, 0, { token: "abc123", settingsFile, launch, apps });
+    const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    const call = (p: string, init: RequestInit = {}, token = "abc123") =>
+      fetch(base + p, { ...init, headers: { "content-type": "application/json", "x-recall-token": token } });
+    try {
+      expect((await fetch(base + "/")).status).toBe(200);
+      expect((await call("/api/state", {}, "wrong")).status).toBe(401);
+      const s = await (await call("/api/state")).json();
+      expect(s.configured).toBe(false);
+      expect(s.apps.find((a: { id: string }) => a.id === "cursor")).toMatchObject({ installed: true, connected: false });
+
+      const fresh = path.join(root, "cfg", "memory");
+      expect((await call("/api/memory", { method: "POST", body: JSON.stringify({ kb: fresh, lang: "it", mode: "new" }) })).status).toBe(200);
+      expect(await loadSettings(settingsFile)).toEqual({ kb: fresh, lang: "it" });
+      expect(await inspectFolder(fresh)).toBe("memory");
+      expect((await call("/api/memory", { method: "POST", body: JSON.stringify({ kb: "relative/path" }) })).status).toBe(400);
+
+      expect(await (await call("/api/apps", { method: "POST", body: JSON.stringify({ id: "cursor", connect: true }) })).json()).toEqual({ cursor: "added" });
+      const after = await (await call("/api/state")).json();
+      expect(after.configured).toBe(true);
+      expect(after.apps.find((a: { id: string }) => a.id === "cursor").connected).toBe(true);
+    } finally {
+      server.close();
+    }
   });
 
   it("reads the language from a locale", () => {

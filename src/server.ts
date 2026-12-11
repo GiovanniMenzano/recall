@@ -5,7 +5,7 @@ import { Storage } from "./storage.js";
 import { Options, checkpoint, remember, timeline } from "./memory.js";
 import { lint, orient, read, search, write } from "./tools.js";
 
-export const VERSION = "0.6.0";
+export const VERSION = "0.7.0";
 
 // Short on purpose: some clients ignore instructions, so the full protocol comes back from orient
 // and every rule that matters is repeated in a tool description

@@ -6,8 +6,9 @@ Recall is a local MCP server that gives any AI (Claude, ChatGPT, Codex, Gemini, 
 
 ## Install
 
+- Download Recall for [Windows](https://github.com/GiovanniMenzano/recall/releases/latest/download/recall-windows-x64.exe), [macOS](https://github.com/GiovanniMenzano/recall/releases/latest/download/recall-macos-arm64) or [Linux](https://github.com/GiovanniMenzano/recall/releases/latest/download/recall-linux-x64) and open it: a page in your browser lets you choose the memory folder and connect your AI apps. Nothing else to install.
 - Claude Desktop: download [recall.mcpb](https://github.com/GiovanniMenzano/recall/releases/latest/download/recall.mcpb) and double-click it.
-- Other apps: `npm install -g recall-kb`, then `recall-kb setup`.
+- Developers: `npm install -g recall-kb`, then `recall-kb setup`.
 
 Step by step, for Windows, macOS and Linux: [docs/install.md](docs/install.md). The memory format is in [docs/kb-format.md](docs/kb-format.md).
 

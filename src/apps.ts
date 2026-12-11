@@ -150,3 +150,15 @@ export async function configure(app: App, launch: Launch | null): Promise<Outcom
   await fs.rename(tmp, app.file);
   return launch ? (had ? "updated" : "added") : "removed";
 }
+
+// Is Recall already in this app's config? Used by the dashboard to show the state of each app
+export async function isConnected(app: App): Promise<boolean> {
+  const text = (await exists(app.file)) ? await fs.readFile(app.file, "utf8") : "";
+  if (app.format === "toml") return hasToml(text);
+  try {
+    const servers = JSON.parse(text || "{}")[app.key!];
+    return !!servers && typeof servers === "object" && "recall" in servers;
+  } catch {
+    return false;
+  }
+}

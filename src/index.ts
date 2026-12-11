@@ -10,9 +10,14 @@ import { ensureBaseFiles, initIfEmpty } from "./templates.js";
 import { setup } from "./setup.js";
 import { DEFAULT_FOLDER, DEFAULT_PORT, loadSettings, settingsFile } from "./settings.js";
 import { HOST, startHttp } from "./http.js";
+import { isSea, openDashboard, selfInstall } from "./install.js";
+import { selfLaunch } from "./setup.js";
 
 const USAGE = `Usage:
-  recall-kb                                       serve the memory over MCP (stdio), for the AI apps
+  recall-kb                                       for the AI apps: serve the memory over MCP (stdio).
+                                                  Started by a person (double-click), it opens the dashboard
+  recall-kb serve                                 always serve over stdio
+  recall-kb dashboard [--no-browser]              open the dashboard in the browser (or just print its address)
   recall-kb --http [--port <n>]                   serve it on http://${HOST}:<port>/mcp instead
   recall-kb setup [--kb <folder>] [--lang ${LANGS.join("|")}] [--dry-run]   choose the memory folder and connect the AI apps
   recall-kb setup --remove                        disconnect the apps again (the memory stays)
@@ -62,6 +67,14 @@ async function main() {
     const dryRun = process.argv.includes("--dry-run");
     if (!remove && !dryRun) await initIfEmpty(new Kb(await ensureFolder(folder)), lang);
     console.log(await setup({ kbFolder: folder, lang, remove, dryRun }));
+    return;
+  }
+
+  // A person started Recall, not an app: there is a terminal on both ends instead of pipes
+  const byPerson = command === undefined && process.stdin.isTTY && process.stdout.isTTY;
+  if (command === "dashboard" || byPerson) {
+    const launch = isSea() ? { command: await selfInstall(), args: [] } : selfLaunch();
+    await openDashboard(launch, !process.argv.includes("--no-browser"));
     return;
   }
 
