@@ -1,153 +1,427 @@
 // The dashboard page, one self-contained HTML file: no build step, no outside requests. Texts in
 // every language Recall knows; the page picks the one saved in the settings. The token arrives in
-// the address after #, so it never reaches a server log
+// the address after #, so it never reaches a server log. Three views in one page: the dashboard
+// (graph in the middle, numbers left, activity right), the settings (laid out like Obsidian's) and
+// the welcome on first start. force-graph is inlined, so the page works offline
+import { FORCE_GRAPH } from "./vendor/force-graph.js";
+
 export const PAGE = `<!doctype html>
 <html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>Recall</title>
 <style>
-  :root { --bg:#f6f5f2; --card:#fff; --ink:#1d1d1b; --soft:#6b6a66; --line:#e4e2dc; --accent:#2f5d50; --ok:#2f7d4f; --bad:#a33a2b; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#161615; --card:#1f1f1d; --ink:#ecebe6; --soft:#a3a29c; --line:#33332f; --accent:#7fb8a4; --ok:#7cc796; --bad:#e58a7c; } }
-  * { box-sizing: border-box; }
-  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  main { max-width:720px; margin:0 auto; padding:32px 20px 48px; }
-  h1 { font-size:26px; margin:0 0 4px; }
-  h2 { font-size:17px; margin:0 0 12px; }
-  .sub { color:var(--soft); margin:0 0 24px; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:20px; margin-bottom:16px; }
-  label { display:block; font-weight:600; margin:14px 0 6px; }
-  input[type=text], select { width:100%; padding:9px 11px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--ink); font:inherit; }
-  button { font:inherit; padding:8px 16px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--ink); cursor:pointer; }
-  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
-  @media (prefers-color-scheme: dark) { button.primary { color:#10201b; } }
-  button:disabled { opacity:.6; cursor:default; }
-  .row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 0; border-top:1px solid var(--line); }
-  .row:first-of-type { border-top:0; }
-  .muted { color:var(--soft); }
-  .ok { color:var(--ok); }
-  .bad { color:var(--bad); }
-  code { font:13px/1.4 ui-monospace, Consolas, monospace; background:var(--bg); padding:2px 6px; border-radius:6px; word-break:break-all; }
-  .actions { margin-top:16px; display:flex; gap:8px; flex-wrap:wrap; }
-  .check { display:flex; gap:8px; align-items:center; font-weight:400; margin:6px 0; }
-  #msg { min-height:24px; margin:0 0 16px; }
-  footer { color:var(--soft); font-size:13px; margin-top:24px; }
+  :root {
+    --bg:#ffffff; --side:#f5f6f5; --hover:#eceeed; --line:#e2e4e3; --ink:#1f2321; --soft:#646a67;
+    --field:#ffffff; --field-line:#cfd3d1; --accent:#2b6e5f; --accent-ink:#ffffff; --accent-soft:#e3efeb;
+    --bad:#b3261e; --bad-soft:#fbeae8; --code:#f2f3f2; --shadow:0 6px 24px rgba(20,30,25,.16);
+    --edge:rgba(31,35,33,.16); --k-memory:#2b6e5f; --k-wiki:#4f6d8f; --k-journal:#a0701c; --k-raw:#8a8f8c; --k-other:#8a8f8c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg:#1e1f1f; --side:#262827; --hover:#313433; --line:#363938; --ink:#e3e5e4; --soft:#9da3a0;
+      --field:#2b2d2c; --field-line:#444847; --accent:#6cc0a9; --accent-ink:#0f2621; --accent-soft:#23332e;
+      --bad:#f08b80; --bad-soft:#3a2523; --code:#2a2c2b; --shadow:0 6px 24px rgba(0,0,0,.5);
+      --edge:rgba(227,229,228,.16); --k-memory:#6cc0a9; --k-wiki:#8fb0d6; --k-journal:#d9a957; --k-raw:#8d9390; --k-other:#8d9390;
+    }
+  }
+  * { box-sizing:border-box; }
+  html, body { height:100%; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing:antialiased; }
+  ::selection { background:var(--accent); color:var(--accent-ink); }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  .shell { display:flex; min-height:100%; }
+  aside { flex:none; width:232px; background:var(--side); border-right:1px solid var(--line); padding:20px 12px; }
+  .brand { padding:0 10px 18px; }
+  .brand b { display:block; font-size:17px; font-weight:650; }
+  .brand span { color:var(--soft); font-size:13px; }
+  nav button { display:block; width:100%; text-align:left; font:inherit; font-size:14px; color:var(--ink); background:none; border:0; border-radius:6px; padding:6px 10px; margin:1px 0; cursor:pointer; }
+  nav button:hover { background:var(--hover); }
+  nav button[aria-current=page] { background:var(--accent-soft); color:var(--ink); font-weight:600; }
+  main { flex:1; min-width:0; padding:36px 48px 64px; }
+  .page { max-width:760px; }
+  h1 { font-size:22px; font-weight:650; margin:0 0 6px; }
+  .lead { color:var(--soft); margin:0 0 20px; max-width:62ch; }
+  h2 { font-size:15px; font-weight:650; margin:32px 0 0; padding-bottom:8px; border-bottom:1px solid var(--line); }
+  .item { display:flex; align-items:center; gap:24px; padding:16px 0; border-bottom:1px solid var(--line); }
+  .item .info { flex:1; min-width:0; }
+  .item .name { font-weight:550; }
+  .item .desc { color:var(--soft); font-size:13.5px; margin-top:2px; }
+  .item .ctl { flex:none; display:flex; align-items:center; gap:8px; }
+  .item.stack { flex-direction:column; align-items:stretch; gap:12px; }
+  .item.off .name { color:var(--soft); font-weight:400; }
+  .path { font-size:14px; word-break:break-all; margin-top:2px; }
+  .sub { padding:4px 0 16px; border-bottom:1px solid var(--line); }
+  .sub .item { border-bottom:0; padding:10px 0; }
+  .sub .item + .item { border-top:1px solid var(--line); }
+  button.btn, a.btn { font:inherit; font-size:14px; line-height:20px; padding:6px 14px; border-radius:6px; border:1px solid var(--field-line); background:var(--field); color:var(--ink); cursor:pointer; text-decoration:none; white-space:nowrap; display:inline-block; }
+  button.btn:hover, a.btn:hover { background:var(--hover); }
+  button.btn.primary { background:var(--accent); border-color:var(--accent); color:var(--accent-ink); font-weight:600; }
+  button.btn.primary:hover { filter:brightness(1.08); }
+  button.btn:disabled { opacity:.55; cursor:default; filter:none; }
+  input[type=text], select { font:inherit; font-size:14px; color:var(--ink); background:var(--field); border:1px solid var(--field-line); border-radius:6px; padding:6px 10px; }
+  input[type=text] { width:100%; }
+  select { padding-right:28px; }
+  .switch { position:relative; width:40px; height:22px; flex:none; border-radius:11px; border:0; padding:0; background:var(--field-line); cursor:pointer; transition:background .18s ease-out; }
+  .switch::after { content:""; position:absolute; left:3px; top:3px; width:16px; height:16px; border-radius:50%; background:#fff; box-shadow:0 1px 2px rgba(0,0,0,.25); transition:transform .18s ease-out; }
+  .switch[aria-checked=true] { background:var(--accent); }
+  .switch[aria-checked=true]::after { transform:translateX(18px); }
+  .switch:disabled { opacity:.55; cursor:default; }
+  .radio { display:flex; gap:10px; align-items:flex-start; padding:6px 0; cursor:pointer; }
+  .radio input { margin:4px 0 0; accent-color:var(--accent); }
+  .radio small { display:block; color:var(--soft); font-size:13px; }
+  code { font:13px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace; background:var(--code); border:1px solid var(--line); border-radius:6px; padding:8px 10px; display:block; word-break:break-all; }
+  .row-actions { display:flex; gap:8px; flex-wrap:wrap; }
+  .note { font-size:13.5px; padding:10px 12px; border-radius:6px; background:var(--accent-soft); }
+  .note.bad { background:var(--bad-soft); color:var(--bad); }
+  .welcome-go { padding-top:24px; display:flex; gap:12px; align-items:center; }
+  #toast { position:fixed; right:24px; bottom:24px; max-width:420px; padding:12px 16px; border-radius:8px; background:var(--ink); color:var(--bg); box-shadow:var(--shadow); font-size:14px; opacity:0; transform:translateY(8px); transition:opacity .2s ease-out, transform .2s ease-out; pointer-events:none; }
+  #toast.show { opacity:1; transform:none; }
+  #toast.bad { background:var(--bad); color:#fff; }
+  .hidden { display:none !important; }
+  .back { display:block; width:100%; text-align:left; font:inherit; font-size:14px; color:var(--accent); background:none; border:0; border-radius:6px; padding:6px 10px; margin:0 0 12px; cursor:pointer; }
+  .back:hover { background:var(--hover); }
+  /* Dashboard view */
+  #dash { display:flex; flex-direction:column; height:100%; }
+  #dash > header { display:flex; align-items:center; gap:16px; height:48px; padding:0 16px; border-bottom:1px solid var(--line); flex:none; }
+  #dash > header b { font-size:16px; font-weight:650; }
+  .search { position:relative; flex:0 1 320px; }
+  .search input { width:100%; }
+  .results { position:absolute; top:calc(100% + 4px); left:0; right:0; z-index:5; background:var(--field); border:1px solid var(--field-line); border-radius:6px; box-shadow:var(--shadow); padding:4px; }
+  .results button { display:block; width:100%; text-align:left; font:inherit; font-size:14px; color:var(--ink); background:none; border:0; border-radius:4px; padding:5px 8px; cursor:pointer; }
+  .results button:hover, .results button.on { background:var(--hover); }
+  #dash > header .btn { margin-left:auto; }
+  .cols { flex:1; display:grid; grid-template-columns:236px minmax(0,1fr) 300px; min-height:0; }
+  .col { background:var(--side); padding:16px 14px; overflow:auto; font-size:14px; }
+  .col.left { border-right:1px solid var(--line); }
+  .col.right { border-left:1px solid var(--line); }
+  .col h2 { font-size:12.5px; font-weight:600; color:var(--soft); margin:18px 0 6px; padding:0; border:0; }
+  .col h2:first-child { margin-top:0; }
+  .num { display:flex; justify-content:space-between; align-items:baseline; padding:5px 0; border-bottom:1px solid var(--line); }
+  .num strong { font-size:16px; font-weight:650; font-variant-numeric:tabular-nums; }
+  .num .hint { border-bottom:1px dotted var(--soft); cursor:help; }
+  .row { display:flex; justify-content:space-between; gap:8px; padding:4px 0; }
+  .row span:last-child, .more { color:var(--soft); font-variant-numeric:tabular-nums; }
+  .more { padding:4px 0; }
+  .linkish { font:inherit; color:var(--ink); background:none; border:0; padding:0; cursor:pointer; text-align:left; text-decoration:underline; text-decoration-color:var(--field-line); text-underline-offset:2px; }
+  .linkish:hover { text-decoration-color:var(--ink); }
+  .app { display:flex; align-items:center; gap:8px; padding:4px 0; }
+  .dot { width:8px; height:8px; border-radius:50%; background:var(--accent); flex:none; }
+  .dot.off { background:transparent; border:1.5px solid var(--soft); }
+  .app.off { color:var(--soft); }
+  .stage { position:relative; min-width:0; min-height:0; overflow:hidden; }
+  .stage:focus-visible { outline-offset:-3px; }
+  #graph { position:absolute; inset:0; }
+  .caption { position:absolute; left:14px; top:12px; color:var(--soft); font-size:13px; pointer-events:none; }
+  .legend { position:absolute; right:14px; top:12px; display:flex; gap:12px; color:var(--soft); font-size:12.5px; pointer-events:none; }
+  .legend i { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:5px; vertical-align:middle; }
+  .modes { position:absolute; left:14px; bottom:14px; display:flex; border:1px solid var(--field-line); border-radius:7px; overflow:hidden; background:var(--field); }
+  .modes button { font:inherit; font-size:13px; border:0; background:none; color:var(--ink); padding:5px 12px; cursor:pointer; }
+  .modes button + button { border-left:1px solid var(--field-line); }
+  .modes button[aria-pressed=true] { background:var(--accent-soft); font-weight:600; }
+  .list { position:absolute; inset:44px 0 56px; overflow:auto; padding:0 14px; }
+  .list button { display:flex; gap:8px; align-items:center; width:100%; text-align:left; font:inherit; font-size:14px; color:var(--ink); background:none; border:0; border-bottom:1px solid var(--line); padding:7px 4px; cursor:pointer; }
+  .list button:hover { background:var(--hover); }
+  .list .dot { background:var(--k); }
+  .empty { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:24px; color:var(--soft); }
+  .empty b { color:var(--ink); font-size:16px; margin-bottom:6px; }
+  .change { padding:7px 0; border-bottom:1px solid var(--line); }
+  .change .who { font-weight:550; }
+  .change .what { color:var(--soft); }
+  .care { display:flex; gap:8px; align-items:baseline; width:100%; text-align:left; font:inherit; font-size:14px; color:var(--ink); background:none; border:0; border-bottom:1px solid var(--line); padding:6px 0; cursor:pointer; }
+  .care:hover { background:var(--hover); }
+  .care strong { font-variant-numeric:tabular-nums; min-width:1.4em; }
+  .care.bad { color:var(--bad); }
+  .care.quiet { color:var(--soft); cursor:default; }
+  .care.quiet:hover { background:none; }
+  .panel-head { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; }
+  .panel-head h3 { font-size:17px; margin:0 0 2px; word-break:break-word; }
+  .panel-head h3:focus { outline:none; }
+  .meta { color:var(--soft); margin-bottom:10px; }
+  .links { display:flex; flex-wrap:wrap; gap:4px 10px; }
+  .excerpt { color:var(--soft); border-top:1px solid var(--line); padding-top:10px; margin-top:12px; white-space:pre-line; overflow-wrap:anywhere; }
+  .issue { margin-top:12px; padding:10px 12px; border-radius:6px; background:var(--accent-soft); }
+  .issue.bad { background:var(--bad-soft); color:var(--bad); }
+  .issue .btn { margin-top:8px; }
+  .acts { display:flex; gap:8px; margin-top:14px; flex-wrap:wrap; }
+  .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+  @media (max-width: 900px) {
+    .cols { display:flex; flex-direction:column; overflow:auto; }
+    .stage { flex:none; height:62vh; }
+    .col.right { order:2; border:0; border-top:1px solid var(--line); overflow:visible; }
+    .col.left { order:3; border:0; border-top:1px solid var(--line); overflow:visible; }
+    .legend { display:none; }
+  }
+  @media (max-width: 720px) {
+    .shell { flex-direction:column; }
+    aside { width:auto; border-right:0; border-bottom:1px solid var(--line); padding:14px 12px 8px; }
+    .brand { padding:0 6px 10px; display:flex; gap:10px; align-items:baseline; }
+    nav { display:flex; gap:4px; overflow-x:auto; }
+    nav button { width:auto; white-space:nowrap; }
+    main { padding:24px 18px 48px; }
+    .item { flex-wrap:wrap; gap:12px; }
+    .item .ctl { width:100%; }
+    .item:has(.switch) { flex-wrap:nowrap; }
+    .item:has(.switch) .ctl { width:auto; }
+    #toast { left:16px; right:16px; bottom:16px; max-width:none; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
 </style>
 </head>
 <body>
-<main>
-  <h1>Recall</h1>
-  <p class="sub" id="tagline"></p>
-  <p id="msg" role="status"></p>
-  <div id="app"></div>
-  <footer id="foot"></footer>
-</main>
+<div id="dash" class="hidden">
+  <header>
+    <b>Recall</b>
+    <div class="search"><input type="text" id="search" autocomplete="off" spellcheck="false"><div class="results hidden" id="results"></div></div>
+    <button type="button" class="btn" id="to-settings"></button>
+  </header>
+  <div class="cols">
+    <div class="col left" id="left"></div>
+    <div class="stage" id="stage" tabindex="0" role="application">
+      <div id="graph"></div>
+      <div class="list hidden" id="list"></div>
+      <div class="empty hidden" id="empty"></div>
+      <div class="caption" id="caption"></div>
+      <div class="legend" id="legend"></div>
+      <div class="modes" id="modes"></div>
+    </div>
+    <div class="col right" id="right"></div>
+  </div>
+  <div class="sr" id="live" aria-live="polite"></div>
+</div>
+<div class="shell hidden" id="shell">
+  <aside id="side">
+    <div class="brand"><b>Recall</b><span id="version"></span></div>
+    <button type="button" class="back hidden" id="back"></button>
+    <nav id="nav" aria-label="Sections"></nav>
+  </aside>
+  <main><div class="page" id="app"></div></main>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script>${FORCE_GRAPH.replace(/<\/script/gi, "<\\/script")}</script>
 <script>
 "use strict";
 var T = {
   en: {
-    tagline: "A memory your AIs share with you, kept on this computer.",
-    welcome: "Welcome",
-    intro: "Recall gives your AI apps a memory that stays on your computer, in a folder you can open whenever you like.",
-    where: "Where to keep the memory",
+    sections: { memory: "Memory", dash: "Dashboard", apps: "AI apps", claude: "Claude", dev: "For developers" },
+    version: function (v) { return "Version " + v; },
+    welcome: "Welcome to Recall",
+    welcomeLead: "Recall gives your AI apps a memory that stays on this computer, in a folder of text pages you can open whenever you like.",
+    where: "Memory folder",
+    whereDesc: "Where Recall keeps the pages. An empty folder, or the folder of an existing memory.",
     lang: "Language of the pages",
-    connectThese: "Connect Recall to these apps",
-    noApps: "No AI app to connect was found. You can do it later from here.",
+    langDesc: "The language Recall writes new pages in.",
+    connectThese: "AI apps to connect",
+    connectDesc: "They can read and write the memory. You can change this later.",
+    noApps: "No AI app found on this computer. You can connect one later from here.",
     start: "Start",
     working: "Working...",
     done: "Done. Close and reopen your AI apps: Recall will be there.",
-    memory: "Memory",
+    memoryLead: "Your memory is a folder of text pages. Your AI apps read it and add to it; you can open, edit or move it whenever you like.",
+    folder: "Memory folder",
     pages: function (n) { return n === 1 ? "1 page" : n + " pages"; },
-    noMemory: "No memory in this folder yet: it will be created at the next start.",
-    change: "Change folder",
-    newFolder: "New folder (full path)",
+    noMemory: "No memory here yet: Recall creates it at the next start.",
+    open: "Open",
+    change: "Change",
+    newFolder: "New folder",
+    newFolderDesc: "Paste the full path, for example C:\\\\Users\\\\you\\\\Documents\\\\Recall.",
     check: "Check",
-    emptyThere: "This folder is empty. What should Recall do?",
+    cancel: "Cancel",
+    emptyThere: "This folder is empty.",
     moveHere: "Move my memory here",
+    moveHereDesc: "The pages move to the new folder and leave the old one.",
     startNew: "Start a new memory here",
-    memoryThere: "There is already a memory in this folder: Recall will use that one.",
+    startNewDesc: "The current memory stays where it is, untouched.",
+    memoryThere: "This folder already holds a memory: Recall will use that one.",
     useIt: "Use this memory",
     otherThere: "This folder holds other files. Pick an empty folder, or the folder of a memory.",
     confirm: "Confirm",
-    cancel: "Cancel",
     moved: function (n) { return "Memory moved (" + n + " files). Close and reopen your AI apps."; },
-    switched: "Done. Close and reopen your AI apps to use the new folder.",
-    apps: "AI apps",
+    switched: "Folder changed. Close and reopen your AI apps to use it.",
+    langSaved: "Language saved. New pages will be written in it.",
+    appsLead: "Connected apps can read and write your memory. After a change, close and reopen the app.",
     connected: "Connected",
     notConnected: "Not connected",
-    notFound: "Not found on this computer",
-    connect: "Connect",
-    disconnect: "Disconnect",
-    restart: "Close and reopen the app to apply the change.",
-    claude: "Claude",
-    claudeDesktop: "Claude Desktop installs Recall as an extension:",
-    download: "download recall.mcpb",
-    claudeDesktop2: "then open it from Settings, Extensions. Leave the folder empty.",
-    claudeCode: "Claude Code: run this once in a terminal.",
+    notFound: "Not installed on this computer",
+    connectedNow: function (n) { return n + " connected. Close and reopen it to apply the change."; },
+    disconnectedNow: function (n) { return n + " disconnected. Close and reopen it to apply the change."; },
+    claudeLead: "Claude installs Recall in its own way.",
+    desktop: "Claude Desktop",
+    desktopDesc: "Download the extension, then open it from Settings, Extensions. Leave the folder field empty.",
+    download: "Download extension",
+    code: "Claude Code",
+    codeDesc: "Run this command once in a terminal.",
     copy: "Copy",
     copied: "Copied",
-    address: "Address for developer tools",
-    addressText: "Apps that connect to a URL can use this address while this window is open:",
-    expired: "This page has expired. Open Recall again.",
-    settings: "Settings file"
+    devLead: "Details for tools that connect to Recall by address, and for troubleshooting.",
+    address: "MCP address",
+    addressDesc: "Apps that connect to a URL can use this address while Recall is open.",
+    settings: "Settings file",
+    settingsDesc: "Where Recall saves the folder and the language. Every app reads it from here.",
+    expired: "This page has expired. Open Recall again to get a new one.",
+    toSettings: "Settings",
+    toDash: "Back to the dashboard",
+    search: "Find a page",
+    inMemory: "In your memory",
+    num: { pages: "Pages", decisions: "Decisions", ideas: "Ideas", todo: "To do" },
+    hints: { decisions: "The choices you made, which the AIs must respect", ideas: "Proposals saved but not decided yet" },
+    topics: "Topics",
+    andMore: function (n) { return "and " + n + " more"; },
+    appsUsing: "AI apps using the memory",
+    notLinked: function (n) { return n + ", not connected"; },
+    graphLabel: "Graph of the memory pages. Arrow keys move along the links, Enter opens the page.",
+    modes: { overview: "Overview", nearby: "Nearby pages", list: "List" },
+    showing: { all: function (n) { return "All pages, " + n; }, near: function (name) { return "Pages near " + name; } },
+    kinds: { memory: "Memory", wiki: "Topics", journal: "Journal", raw: "Sources", other: "Other" },
+    kindOf: { memory: "Memory", wiki: "Topic", journal: "Journal", raw: "Source", other: "Page" },
+    announce: function (name, n) { return name + ", " + (n === 1 ? "1 link" : n + " links"); },
+    emptyTitle: "Pages appear here when an AI saves something",
+    emptyHow: "Ask one of your AI apps to remember something about you, then come back.",
+    recent: "Recent changes",
+    noRecent: "Nothing saved yet.",
+    you: "You",
+    fromDash: "You, from the dashboard",
+    did: { memory: function (n) { return n > 1 ? "saved " + n + " entries in" : "saved an entry in"; }, edit: function () { return "changed"; }, other: function () { return "updated"; } },
+    today: "today", yesterday: "yesterday",
+    care: "Needs care",
+    careKinds: { secret: "secrets to remove", "broken-link": "broken links", orphan: "pages without links", "old-idea": "ideas waiting more than 30 days", "to-ingest": "sources to ingest", stale: "pages not updated for 6 months" },
+    otherProblems: "other format problems: ask an AI to run maintenance",
+    nothingToFix: "Nothing to fix.",
+    concerned: "Pages concerned",
+    back: "Back",
+    close: "Close",
+    created: function (d) { return "created " + d; },
+    updated: function (d) { return "updated " + d; },
+    linksOut: "Links to",
+    linksIn: "Linked from",
+    none: "none",
+    openFile: "Open the file",
+    issueText: { secret: "This page holds something that looks like a password or a key. Open it and delete it.", "broken-link": function (t) { return "A link points to " + t + ", a page that does not exist."; }, orphan: "No other page links here.", stale: "Not updated for over 6 months: check it is still true.", "old-idea": function (t) { return "An idea waiting for more than 30 days: " + t.replace(/^[^:]*: ([*][*][^*]+[*][*]: )?/, "").replace(/[.]$/, "") + ". Ask an AI to turn it into a decision or a to-do, or to drop it."; }, "to-ingest": "A source not processed yet. Ask an AI to ingest it." },
+    dismiss: { secret: "Not a secret", "broken-link": "It's fine", orphan: "It's fine", stale: "Still true" },
+    dismissed: "Done. Maintenance will not report it again.",
+    graphStart: "Open the graph on",
+    graphStartDesc: "What the graph shows when you open the dashboard.",
+    startAll: "Overview", startLast: "Last changed page",
+    saved: "Saved."
   },
   it: {
-    tagline: "Una memoria che le tue IA condividono con te, sul tuo computer.",
-    welcome: "Benvenuto",
-    intro: "Recall dà alle tue app di IA una memoria che resta sul tuo computer, in una cartella che puoi aprire quando vuoi.",
-    where: "Dove tenere la memoria",
+    sections: { memory: "Memoria", dash: "Dashboard", apps: "App di IA", claude: "Claude", dev: "Per sviluppatori" },
+    version: function (v) { return "Versione " + v; },
+    welcome: "Benvenuto in Recall",
+    welcomeLead: "Recall dà alle tue app di IA una memoria che resta su questo computer, in una cartella di pagine di testo che puoi aprire quando vuoi.",
+    where: "Cartella della memoria",
+    whereDesc: "Dove Recall tiene le pagine. Una cartella vuota, o la cartella di una memoria che hai già.",
     lang: "Lingua delle pagine",
-    connectThese: "Collega Recall a queste app",
-    noApps: "Non ho trovato app di IA da collegare. Potrai farlo più tardi da qui.",
+    langDesc: "La lingua in cui Recall scrive le pagine nuove.",
+    connectThese: "App di IA da collegare",
+    connectDesc: "Potranno leggere e scrivere nella memoria. Puoi cambiare idea più tardi.",
+    noApps: "Non ho trovato app di IA su questo computer. Potrai collegarne una più tardi da qui.",
     start: "Inizia",
     working: "Un momento...",
     done: "Fatto. Chiudi e riapri le tue app di IA: Recall sarà lì.",
-    memory: "Memoria",
+    memoryLead: "La tua memoria è una cartella di pagine di testo. Le tue app di IA la leggono e la arricchiscono; tu puoi aprirla, modificarla o spostarla quando vuoi.",
+    folder: "Cartella della memoria",
     pages: function (n) { return n === 1 ? "1 pagina" : n + " pagine"; },
-    noMemory: "In questa cartella non c'è ancora una memoria: verrà creata al prossimo avvio.",
-    change: "Cambia cartella",
-    newFolder: "Nuova cartella (percorso completo)",
+    noMemory: "Qui non c'è ancora una memoria: Recall la crea al prossimo avvio.",
+    open: "Apri",
+    change: "Cambia",
+    newFolder: "Nuova cartella",
+    newFolderDesc: "Incolla il percorso completo, per esempio C:\\\\Users\\\\tu\\\\Documenti\\\\Recall.",
     check: "Controlla",
-    emptyThere: "Questa cartella è vuota. Cosa deve fare Recall?",
+    cancel: "Annulla",
+    emptyThere: "Questa cartella è vuota.",
     moveHere: "Sposta qui la mia memoria",
+    moveHereDesc: "Le pagine passano nella nuova cartella e lasciano quella vecchia.",
     startNew: "Inizia qui una memoria nuova",
+    startNewDesc: "La memoria attuale resta dov'è, senza modifiche.",
     memoryThere: "In questa cartella c'è già una memoria: Recall userà quella.",
     useIt: "Usa questa memoria",
     otherThere: "Questa cartella contiene altri file. Scegli una cartella vuota, o la cartella di una memoria.",
     confirm: "Conferma",
-    cancel: "Annulla",
     moved: function (n) { return "Memoria spostata (" + n + " file). Chiudi e riapri le tue app di IA."; },
-    switched: "Fatto. Chiudi e riapri le tue app di IA per usare la nuova cartella.",
-    apps: "App di IA",
+    switched: "Cartella cambiata. Chiudi e riapri le tue app di IA per usarla.",
+    langSaved: "Lingua salvata. Le pagine nuove saranno scritte in questa lingua.",
+    appsLead: "Le app collegate possono leggere e scrivere nella tua memoria. Dopo una modifica, chiudi e riapri l'app.",
     connected: "Collegata",
     notConnected: "Non collegata",
-    notFound: "Non trovata su questo computer",
-    connect: "Collega",
-    disconnect: "Scollega",
-    restart: "Chiudi e riapri l'app per applicare la modifica.",
-    claude: "Claude",
-    claudeDesktop: "Claude Desktop installa Recall come estensione:",
-    download: "scarica recall.mcpb",
-    claudeDesktop2: "poi aprilo da Impostazioni, Estensioni. Lascia vuota la cartella.",
-    claudeCode: "Claude Code: esegui questo comando una volta in un terminale.",
+    notFound: "Non installata su questo computer",
+    connectedNow: function (n) { return n + " collegata. Chiudila e riaprila per applicare la modifica."; },
+    disconnectedNow: function (n) { return n + " scollegata. Chiudila e riaprila per applicare la modifica."; },
+    claudeLead: "Claude installa Recall a modo suo.",
+    desktop: "Claude Desktop",
+    desktopDesc: "Scarica l'estensione, poi aprila da Impostazioni, Estensioni. Lascia vuoto il campo della cartella.",
+    download: "Scarica l'estensione",
+    code: "Claude Code",
+    codeDesc: "Esegui questo comando una volta in un terminale.",
     copy: "Copia",
     copied: "Copiato",
-    address: "Indirizzo per gli strumenti da sviluppatore",
-    addressText: "Le app che si collegano a un indirizzo possono usare questo, finché questa finestra è aperta:",
-    expired: "Questa pagina è scaduta. Riapri Recall.",
-    settings: "File delle impostazioni"
+    devLead: "Dettagli per gli strumenti che si collegano a Recall tramite un indirizzo, e per risolvere problemi.",
+    address: "Indirizzo MCP",
+    addressDesc: "Le app che si collegano a un URL possono usare questo indirizzo finché Recall è aperto.",
+    settings: "File delle impostazioni",
+    settingsDesc: "Dove Recall salva la cartella e la lingua. Ogni app lo legge da qui.",
+    expired: "Questa pagina è scaduta. Riapri Recall per averne una nuova.",
+    toSettings: "Impostazioni",
+    toDash: "Torna alla dashboard",
+    search: "Cerca una pagina",
+    inMemory: "Nella tua memoria",
+    num: { pages: "Pagine", decisions: "Decisioni", ideas: "Idee", todo: "Da fare" },
+    hints: { decisions: "Le scelte che hai fatto e che le IA devono rispettare", ideas: "Proposte salvate ma non ancora decise" },
+    topics: "Argomenti",
+    andMore: function (n) { return "e altri " + n; },
+    appsUsing: "App che usano la memoria",
+    notLinked: function (n) { return n + ", non collegata"; },
+    graphLabel: "Grafo delle pagine della memoria. Le frecce seguono i collegamenti, Invio apre la pagina.",
+    modes: { overview: "Panoramica", nearby: "Pagine vicine", list: "Elenco" },
+    showing: { all: function (n) { return "Tutte le pagine, " + n; }, near: function (name) { return "Pagine vicine a " + name; } },
+    kinds: { memory: "Memoria", wiki: "Argomenti", journal: "Diario", raw: "Fonti", other: "Altro" },
+    kindOf: { memory: "Memoria", wiki: "Argomento", journal: "Diario", raw: "Fonte", other: "Pagina" },
+    announce: function (name, n) { return name + ", " + (n === 1 ? "1 collegamento" : n + " collegamenti"); },
+    emptyTitle: "Le pagine compariranno qui quando un'IA salva qualcosa",
+    emptyHow: "Chiedi a una delle tue app di IA di ricordare qualcosa su di te, poi torna qui.",
+    recent: "Ultime modifiche",
+    noRecent: "Ancora niente di salvato.",
+    you: "Tu",
+    fromDash: "Tu, dalla dashboard",
+    did: { memory: function (n) { return n > 1 ? "ha salvato " + n + " voci in" : "ha salvato una voce in"; }, edit: function () { return "ha modificato"; }, other: function () { return "ha aggiornato"; } },
+    today: "oggi", yesterday: "ieri",
+    care: "Da sistemare",
+    careKinds: { secret: "segreti da togliere", "broken-link": "collegamenti rotti", orphan: "pagine senza collegamenti", "old-idea": "idee ferme da più di 30 giorni", "to-ingest": "fonti da elaborare", stale: "pagine non aggiornate da 6 mesi" },
+    otherProblems: "altri problemi di formato: chiedi a un'IA di fare la manutenzione",
+    nothingToFix: "Niente da sistemare.",
+    concerned: "Pagine coinvolte",
+    back: "Indietro",
+    close: "Chiudi",
+    created: function (d) { return "creata " + d; },
+    updated: function (d) { return "aggiornata " + d; },
+    linksOut: "Collegata a",
+    linksIn: "Collegata da",
+    none: "nessuna",
+    openFile: "Apri il file",
+    issueText: { secret: "Questa pagina contiene qualcosa che sembra una password o una chiave. Aprila e cancellala.", "broken-link": function (t) { return "Un collegamento porta a " + t + ", una pagina che non esiste."; }, orphan: "Nessun'altra pagina la collega.", stale: "Non aggiornata da più di 6 mesi: controlla che sia ancora vera.", "old-idea": function (t) { return "Un'idea ferma da più di 30 giorni: " + t.replace(/^[^:]*: ([*][*][^*]+[*][*]: )?/, "").replace(/[.]$/, "") + ". Chiedi a un'IA di trasformarla in decisione o in cosa da fare, oppure di scartarla."; }, "to-ingest": "Una fonte non ancora elaborata. Chiedi a un'IA di elaborarla." },
+    dismiss: { secret: "Non è un segreto", "broken-link": "Va bene così", orphan: "Va bene così", stale: "È ancora vera" },
+    dismissed: "Fatto. La manutenzione non lo segnalerà più.",
+    graphStart: "Apri il grafo su",
+    graphStartDesc: "Cosa mostra il grafo quando apri la dashboard.",
+    startAll: "Panoramica", startLast: "Ultima pagina modificata",
+    saved: "Salvato."
   }
 };
 
-var token = (location.hash.match(/t=([0-9a-f]+)/) || [])[1] || sessionStorage.getItem("recall-token") || "";
-if (token) { sessionStorage.setItem("recall-token", token); history.replaceState(null, "", location.pathname); }
+var fromHash = (location.hash.match(/t=([0-9a-f]+)/) || [])[1];
+var token = fromHash || sessionStorage.getItem("recall-token") || "";
+// Only a fresh token is taken out of the address: #settings must survive a reload
+if (fromHash) { sessionStorage.setItem("recall-token", token); history.replaceState(null, "", location.pathname); }
 var S = null;
 var L = T.en;
+var section = "memory";
 
 function el(tag, props, kids) {
   var e = document.createElement(tag);
   if (props) Object.keys(props).forEach(function (k) {
+    if (props[k] === undefined) return;
     if (k === "text") e.textContent = props[k];
     else if (k === "on") Object.keys(props.on).forEach(function (ev) { e.addEventListener(ev, props.on[ev]); });
     else if (k in e) e[k] = props[k];
@@ -157,10 +431,13 @@ function el(tag, props, kids) {
   return e;
 }
 
-function say(text, kind) {
-  var m = document.getElementById("msg");
-  m.textContent = text || "";
-  m.className = kind || "";
+var toastTimer = 0;
+function toast(text, bad) {
+  var t = document.getElementById("toast");
+  t.textContent = text;
+  t.className = "show" + (bad ? " bad" : "");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function () { t.className = bad ? "bad" : ""; }, bad ? 9000 : 6000);
 }
 
 function api(method, path, data) {
@@ -179,169 +456,658 @@ function api(method, path, data) {
 
 function busy(button, on) {
   button.disabled = on;
+  if (button.classList.contains("switch")) return;
   if (on) { button.dataset.label = button.textContent; button.textContent = L.working; }
   else if (button.dataset.label) button.textContent = button.dataset.label;
 }
 
-function langSelect(value) {
-  return el("select", { id: "lang" }, S.langs.map(function (l) { return el("option", { value: l.id, text: l.name, selected: l.id === value }); }));
+function btn(text, onClick, primary) {
+  return el("button", { type: "button", className: "btn" + (primary ? " primary" : ""), text: text, on: onClick ? { click: onClick } : undefined });
+}
+
+// One setting: name and explanation on the left, control on the right
+function item(name, desc, ctl, extra) {
+  var info = el("div", { className: "info" }, [el("div", { className: "name", text: name }), desc ? (typeof desc === "string" ? el("div", { className: "desc", text: desc }) : desc) : null]);
+  return el("div", { className: "item" + (extra ? " " + extra : "") }, [info, ctl ? el("div", { className: "ctl" }, ctl) : null]);
+}
+
+function switcher(on, label, onToggle) {
+  var s = el("button", { type: "button", className: "switch", role: "switch", "aria-checked": on ? "true" : "false", "aria-label": label });
+  if (onToggle) s.addEventListener("click", function () { onToggle(s, s.getAttribute("aria-checked") !== "true"); });
+  return s;
+}
+
+function langSelect(value, id) {
+  return el("select", { id: id, "aria-label": L.lang }, S.langs.map(function (l) { return el("option", { value: l.id, text: l.name, selected: l.id === value }); }));
+}
+
+function copyButton(text) {
+  var b = btn(L.copy);
+  b.addEventListener("click", function () {
+    navigator.clipboard.writeText(text).then(function () { b.textContent = L.copied; setTimeout(function () { b.textContent = L.copy; }, 2000); });
+  });
+  return b;
 }
 
 function welcome() {
   var found = S.apps.filter(function (a) { return a.installed; });
-  var folder = el("input", { type: "text", value: S.kb, id: "folder" });
-  var lang = langSelect(S.lang);
-  var checks = found.map(function (a) {
-    var c = el("input", { type: "checkbox", checked: true, value: a.id });
-    return el("label", { className: "check" }, [c, a.name]);
+  var folder = el("input", { type: "text", value: S.kb, id: "folder", "aria-label": L.where, spellcheck: false });
+  var lang = langSelect(S.lang, "lang");
+  var switches = found.map(function (a) {
+    var s = switcher(true, a.name, function (s, on) { s.setAttribute("aria-checked", on ? "true" : "false"); });
+    s.dataset.id = a.id;
+    return item(a.name, null, [s]);
   });
-  var go = el("button", { className: "primary", text: L.start });
+  var go = btn(L.start, null, true);
   go.addEventListener("click", function () {
     busy(go, true);
-    say("");
     api("POST", "/api/memory", { kb: folder.value, lang: lang.value, mode: "new" })
       .then(function () {
-        var ids = checks.filter(function (l) { return l.firstChild.checked; }).map(function (l) { return l.firstChild.value; });
+        var ids = switches.map(function (r) { return r.querySelector(".switch"); })
+          .filter(function (s) { return s.getAttribute("aria-checked") === "true"; })
+          .map(function (s) { return s.dataset.id; });
         return ids.reduce(function (p, id) { return p.then(function () { return api("POST", "/api/apps", { id: id, connect: true }); }); }, Promise.resolve());
       })
-      .then(function () { say(L.done, "ok"); return load(); })
-      .catch(function (e) { busy(go, false); say(e.message, "bad"); });
+      .then(function () { toast(L.done); return load(); })
+      .catch(function (e) { busy(go, false); toast(e.message, true); });
   });
-  return el("div", { className: "card" }, [
-    el("h2", { text: L.welcome }),
-    el("p", { text: L.intro }),
-    el("label", { for: "folder", text: L.where }), folder,
-    el("label", { for: "lang", text: L.lang }), lang,
-    el("label", { text: L.connectThese }),
-    found.length ? el("div", null, checks) : el("p", { className: "muted", text: L.noApps }),
-    el("div", { className: "actions" }, [go])
+  var where = el("div", { className: "item stack" }, [
+    el("div", { className: "info" }, [el("div", { className: "name", text: L.where }), el("div", { className: "desc", text: L.whereDesc })]),
+    folder
   ]);
+  return [
+    el("h1", { text: L.welcome }),
+    el("p", { className: "lead", text: L.welcomeLead }),
+    where,
+    item(L.lang, L.langDesc, [lang]),
+    el("h2", { text: L.connectThese }),
+    found.length ? el("p", { className: "desc", style: "margin:8px 0 0", text: L.connectDesc }) : null,
+    found.length ? el("div", null, switches) : el("p", { className: "desc", text: L.noApps }),
+    el("div", { className: "welcome-go" }, [go])
+  ];
 }
 
-function memoryCard() {
-  var box = el("div");
-  var info = S.memory.folder === "memory" ? L.pages(S.memory.pages) : L.noMemory;
-  var lang = langSelect(S.lang);
-  lang.addEventListener("change", function () {
-    api("POST", "/api/memory", { kb: S.kb, lang: lang.value }).then(load).catch(function (e) { say(e.message, "bad"); });
-  });
-  var changeBtn = el("button", { text: L.change });
-  changeBtn.addEventListener("click", function () { changeBtn.hidden = true; box.appendChild(changer(function () { changeBtn.hidden = false; })); });
-  return el("div", { className: "card" }, [
-    el("h2", { text: L.memory }),
-    el("p", null, [el("code", { text: S.kb })]),
-    el("p", { className: "muted", text: info }),
-    el("label", { for: "lang", text: L.lang }), lang,
-    el("div", { className: "actions" }, [changeBtn]),
-    box
+function memoryPage() {
+  var hasMemory = S.memory.folder === "memory";
+  var info = el("div", null, [
+    el("div", { className: "path", text: S.kb }),
+    el("div", { className: "desc", text: hasMemory ? L.pages(S.memory.pages) : L.noMemory })
   ]);
+  var panel = el("div", { className: "hidden" });
+  var changeBtn = btn(L.change);
+  changeBtn.addEventListener("click", function () {
+    panel.textContent = "";
+    panel.appendChild(changer(function () { panel.className = "hidden"; changeBtn.disabled = false; changeBtn.focus(); }));
+    panel.className = "sub";
+    changeBtn.disabled = true;
+    var input = panel.querySelector("input");
+    if (input) input.focus();
+  });
+  var openBtn = btn(L.open, function () { api("POST", "/api/open").catch(function (e) { toast(e.message, true); }); });
+  if (!hasMemory) openBtn.disabled = true;
+  var lang = langSelect(S.lang, "lang");
+  lang.addEventListener("change", function () {
+    api("POST", "/api/memory", { kb: S.kb, lang: lang.value })
+      .then(function () { return load(); })
+      .then(function () { toast(L.langSaved); })
+      .catch(function (e) { toast(e.message, true); });
+  });
+  return [
+    el("h1", { text: L.sections.memory }),
+    el("p", { className: "lead", text: L.memoryLead }),
+    item(L.folder, info, [openBtn, changeBtn]),
+    panel,
+    item(L.lang, L.langDesc, [lang])
+  ];
 }
 
 function changer(close) {
   var wrap = el("div");
-  var input = el("input", { type: "text", id: "newfolder", value: "" });
+  var input = el("input", { type: "text", id: "newfolder", value: "", "aria-label": L.newFolder, spellcheck: false });
   var result = el("div");
-  var checkBtn = el("button", { text: L.check });
-  var cancel = el("button", { text: L.cancel });
-  cancel.addEventListener("click", function () { wrap.remove(); close(); });
   function apply(mode, button) {
     busy(button, true);
     api("POST", "/api/memory", { kb: input.value, lang: S.lang, mode: mode })
-      .then(function (r) { say(mode === "move" ? L.moved(r.moved) : L.switched, "ok"); return load(); })
-      .catch(function (e) { busy(button, false); say(e.message, "bad"); });
+      .then(function (r) { toast(mode === "move" ? L.moved(r.moved) : L.switched); return load(); })
+      .catch(function (e) { busy(button, false); toast(e.message, true); });
   }
-  checkBtn.addEventListener("click", function () {
+  function check() {
     result.textContent = "";
     api("GET", "/api/folder?path=" + encodeURIComponent(input.value)).then(function (r) {
-      if (r.folder === "other") { result.appendChild(el("p", { className: "bad", text: L.otherThere })); return; }
+      if (r.folder === "other") { result.appendChild(el("p", { className: "note bad", text: L.otherThere })); return; }
       if (r.folder === "memory") {
-        var use = el("button", { className: "primary", text: L.useIt });
-        use.addEventListener("click", function () { apply("new", use); });
-        result.appendChild(el("p", { text: L.memoryThere }));
-        result.appendChild(el("div", { className: "actions" }, [use]));
+        result.appendChild(el("p", { className: "note", text: L.memoryThere }));
+        result.appendChild(el("div", { className: "welcome-go" }, [btn(L.useIt, function (e) { apply("new", e.currentTarget); }, true)]));
         return;
       }
       var hasMemory = S.memory.folder === "memory";
       var move = el("input", { type: "radio", name: "mode", value: "move", checked: hasMemory, disabled: !hasMemory });
       var fresh = el("input", { type: "radio", name: "mode", value: "new", checked: !hasMemory });
-      var ok = el("button", { className: "primary", text: L.confirm });
-      ok.addEventListener("click", function () { apply(move.checked ? "move" : "new", ok); });
-      result.appendChild(el("p", { text: L.emptyThere }));
-      result.appendChild(el("label", { className: "check" }, [move, L.moveHere]));
-      result.appendChild(el("label", { className: "check" }, [fresh, L.startNew]));
-      result.appendChild(el("div", { className: "actions" }, [ok]));
-    }).catch(function (e) { say(e.message, "bad"); });
-  });
-  wrap.appendChild(el("label", { for: "newfolder", text: L.newFolder }));
-  wrap.appendChild(input);
-  wrap.appendChild(el("div", { className: "actions" }, [checkBtn, cancel]));
+      result.appendChild(el("p", { className: "desc", text: L.emptyThere }));
+      result.appendChild(el("label", { className: "radio" }, [move, el("span", null, [L.moveHere, el("small", { text: L.moveHereDesc })])]));
+      result.appendChild(el("label", { className: "radio" }, [fresh, el("span", null, [L.startNew, el("small", { text: L.startNewDesc })])]));
+      result.appendChild(el("div", { className: "welcome-go" }, [btn(L.confirm, function (e) { apply(move.checked ? "move" : "new", e.currentTarget); }, true)]));
+    }).catch(function (e) { toast(e.message, true); });
+  }
+  input.addEventListener("keydown", function (e) { if (e.key === "Enter") check(); if (e.key === "Escape") { wrap.remove(); close(); } });
+  wrap.appendChild(el("div", { className: "item stack" }, [
+    el("div", { className: "info" }, [el("div", { className: "name", text: L.newFolder }), el("div", { className: "desc", text: L.newFolderDesc })]),
+    input,
+    el("div", { className: "row-actions" }, [btn(L.check, check), btn(L.cancel, function () { wrap.remove(); close(); })])
+  ]));
   wrap.appendChild(result);
   return wrap;
 }
 
-function appsCard() {
+function appsPage() {
   var rows = S.apps.map(function (a) {
-    var status = !a.installed ? el("span", { className: "muted", text: L.notFound })
-      : el("span", { className: a.connected ? "ok" : "muted", text: a.connected ? L.connected : L.notConnected });
-    var right = [status];
-    if (a.installed) {
-      var b = el("button", { text: a.connected ? L.disconnect : L.connect });
-      b.addEventListener("click", function () {
-        busy(b, true);
-        api("POST", "/api/apps", { id: a.id, connect: !a.connected })
-          .then(function (r) {
-            var out = r[a.id] || "";
-            if (out.indexOf("error") === 0) throw new Error(out.slice(7));
-            say(L.restart, "ok");
-            return load();
-          })
-          .catch(function (e) { busy(b, false); say(e.message, "bad"); });
-      });
-      right.push(b);
-    }
-    return el("div", { className: "row" }, [el("span", { text: a.name }), el("span", { className: "actions", style: "margin:0;align-items:center" }, right)]);
+    if (!a.installed) return item(a.name, L.notFound, null, "off");
+    var desc = el("div", { className: "desc", text: a.connected ? L.connected : L.notConnected });
+    var s = switcher(a.connected, a.name, function (s, on) {
+      busy(s, true);
+      api("POST", "/api/apps", { id: a.id, connect: on })
+        .then(function (r) {
+          var out = r[a.id] || "";
+          if (out.indexOf("error") === 0) throw new Error(out.slice(7));
+          toast(on ? L.connectedNow(a.name) : L.disconnectedNow(a.name));
+          return load();
+        })
+        .catch(function (e) { busy(s, false); toast(e.message, true); });
+    });
+    return item(a.name, desc, [s]);
   });
-  return el("div", { className: "card" }, [el("h2", { text: L.apps })].concat(rows));
+  return [el("h1", { text: L.sections.apps }), el("p", { className: "lead", text: L.appsLead })].concat(rows);
 }
 
-function claudeCard() {
-  var copy = el("button", { text: L.copy });
-  copy.addEventListener("click", function () {
-    navigator.clipboard.writeText(S.claudeCode).then(function () { copy.textContent = L.copied; });
+function claudePage() {
+  var dl = el("a", { className: "btn", href: "https://github.com/GiovanniMenzano/recall/releases/latest/download/recall.mcpb", text: L.download, target: "_blank", rel: "noopener" });
+  return [
+    el("h1", { text: L.sections.claude }),
+    el("p", { className: "lead", text: L.claudeLead }),
+    item(L.desktop, L.desktopDesc, [dl]),
+    el("div", { className: "item stack" }, [
+      el("div", { className: "info" }, [el("div", { className: "name", text: L.code }), el("div", { className: "desc", text: L.codeDesc })]),
+      el("code", { text: S.claudeCode }),
+      el("div", { className: "row-actions" }, [copyButton(S.claudeCode)])
+    ])
+  ];
+}
+
+function devPage() {
+  return [
+    el("h1", { text: L.sections.dev }),
+    el("p", { className: "lead", text: L.devLead }),
+    el("div", { className: "item stack" }, [
+      el("div", { className: "info" }, [el("div", { className: "name", text: L.address }), el("div", { className: "desc", text: L.addressDesc })]),
+      el("code", { text: S.mcpUrl }),
+      el("div", { className: "row-actions" }, [copyButton(S.mcpUrl)])
+    ]),
+    el("div", { className: "item stack" }, [
+      el("div", { className: "info" }, [el("div", { className: "name", text: L.settings }), el("div", { className: "desc", text: L.settingsDesc })]),
+      el("code", { text: S.settingsFile })
+    ])
+  ];
+}
+
+function dashSettings() {
+  var sel = el("select", { "aria-label": L.graphStart }, [
+    el("option", { value: "all", text: L.startAll, selected: S.graphStart !== "last" }),
+    el("option", { value: "last", text: L.startLast, selected: S.graphStart === "last" })
+  ]);
+  sel.addEventListener("change", function () {
+    api("POST", "/api/settings", { graphStart: sel.value })
+      .then(function () { S.graphStart = sel.value; toast(L.saved); })
+      .catch(function (e) { toast(e.message, true); });
   });
-  return el("div", { className: "card" }, [
-    el("h2", { text: L.claude }),
-    el("p", null, [L.claudeDesktop + " ", el("a", { href: "https://github.com/GiovanniMenzano/recall/releases/latest/download/recall.mcpb", text: L.download, target: "_blank", rel: "noopener" }), ", " + L.claudeDesktop2]),
-    el("p", { text: L.claudeCode }),
-    el("p", null, [el("code", { text: S.claudeCode })]),
-    el("div", { className: "actions" }, [copy])
-  ]);
+  return [el("h1", { text: L.sections.dash }), item(L.graphStart, L.graphStartDesc, [sel])];
 }
 
-function addressCard() {
-  return el("div", { className: "card" }, [
-    el("h2", { text: L.address }),
-    el("p", { className: "muted", text: L.addressText }),
-    el("p", null, [el("code", { text: S.mcpUrl })])
-  ]);
+var PAGES = { memory: memoryPage, dash: dashSettings, apps: appsPage, claude: claudePage, dev: devPage };
+
+// Settings and welcome share the window laid out like a settings page
+function renderShell() {
+  var nav = document.getElementById("nav");
+  var app = document.getElementById("app");
+  var back = document.getElementById("back");
+  document.getElementById("version").textContent = L.version(S.version);
+  nav.textContent = "";
+  app.textContent = "";
+  if (!S.configured) {
+    nav.className = "hidden";
+    back.className = "back hidden";
+    welcome().forEach(function (n) { if (n) app.appendChild(n); });
+    return;
+  }
+  nav.className = "";
+  back.className = "back";
+  back.textContent = L.toDash;
+  back.onclick = function () { location.hash = ""; };
+  Object.keys(PAGES).forEach(function (id) {
+    var b = el("button", { type: "button", text: L.sections[id] });
+    if (id === section) b.setAttribute("aria-current", "page");
+    b.addEventListener("click", function () { section = id; renderShell(); app.querySelector("h1").focus(); });
+    nav.appendChild(b);
+  });
+  PAGES[section]().forEach(function (n) { if (n) app.appendChild(n); });
+  var h = app.querySelector("h1");
+  if (h) h.tabIndex = -1;
 }
 
+// One address per view: #settings, or the dashboard. The welcome shows until a memory is set up
 function render() {
   L = T[S.lang] || T.en;
   document.documentElement.lang = S.lang;
-  document.getElementById("tagline").textContent = L.tagline;
-  var app = document.getElementById("app");
-  app.textContent = "";
-  if (!S.configured) app.appendChild(welcome());
-  else [memoryCard(), appsCard(), claudeCard(), addressCard()].forEach(function (c) { app.appendChild(c); });
-  document.getElementById("foot").textContent = "Recall " + S.version + "  ·  " + L.settings + ": " + S.settingsFile;
+  var dash = S.configured && location.hash !== "#settings";
+  document.getElementById("dash").className = dash ? "" : "hidden";
+  document.getElementById("shell").className = dash ? "shell hidden" : "shell";
+  if (dash) renderDash(); else renderShell();
 }
+
+// ---------- dashboard ----------
+
+var O = null;          // what /api/overview returned
+var G = null;          // the force-graph instance
+var mode = "overview"; // overview, nearby or list
+var sel = null;        // id of the page in the panel
+var cursor = null;     // id the keyboard is on
+var hover = null;
+var started = false;   // the graph start option applies once per page load
+var rightView = "activity";
+var opener = null;     // what had focus before the panel opened
+var nodes = {};        // id to the node object force-graph moves around
+
+function css(v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
+function nameOf(id) { return nodes[id] ? nodes[id].name : id.split("/").pop().replace(/[.]md$/, ""); }
+function localDay(offset) {
+  var d = new Date(Date.now() - offset * 86400000);
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+function when(d) {
+  if (d === localDay(0)) return L.today;
+  if (d === localDay(1)) return L.yesterday;
+  return new Date(d + "T12:00:00").toLocaleDateString(S.lang, { day: "numeric", month: "short" });
+}
+var AGENTS = { "claude-code": "Claude Code", "claude-desktop": "Claude Desktop", codex: "Codex", cursor: "Cursor", gemini: "Gemini", chatgpt: "ChatGPT", copilot: "Copilot" };
+function who(agent) { return agent === "dashboard" ? L.fromDash : agent === "human" ? L.you : AGENTS[agent] || agent; }
+function pageButton(id) { return el("button", { type: "button", className: "linkish", text: nameOf(id), on: { click: function () { select(id); } } }); }
+
+function loadOverview() {
+  return api("GET", "/api/overview").then(function (o) {
+    O = o;
+    // Names for the activity and the panel, before the graph has placed anything
+    O.nodes.forEach(function (n) { if (!nodes[n.id]) nodes[n.id] = { id: n.id, name: n.name }; });
+    // Pages deleted since the last load stop being clickable
+    var live = {};
+    O.nodes.forEach(function (n) { live[n.id] = true; });
+    Object.keys(nodes).forEach(function (id) { if (!live[id]) delete nodes[id]; });
+  });
+}
+
+function renderDash() {
+  document.getElementById("to-settings").textContent = L.toSettings;
+  document.getElementById("search").placeholder = L.search;
+  document.getElementById("search").setAttribute("aria-label", L.search);
+  document.getElementById("stage").setAttribute("aria-label", L.graphLabel);
+  if (!O) { loadOverview().then(renderDash).catch(function (e) { toast(e.message, true); }); return; }
+  if (!started) {
+    started = true;
+    if (S.graphStart === "last" && O.last) { mode = "nearby"; cursor = O.last; }
+  }
+  renderLeft();
+  renderRight();
+  renderModes();
+  renderGraph();
+}
+
+function renderLeft() {
+  var c = document.getElementById("left");
+  c.textContent = "";
+  c.appendChild(el("h2", { text: L.inMemory }));
+  [["pages", O.counts.pages], ["decisions", O.counts.decisions], ["ideas", O.counts.ideas], ["todo", O.counts.todos]].forEach(function (r) {
+    var hint = L.hints[r[0]];
+    var label = el("span", { text: L.num[r[0]], title: hint, className: hint ? "hint" : undefined, tabIndex: hint ? 0 : undefined, "aria-description": hint });
+    c.appendChild(el("div", { className: "num" }, [label, el("strong", { text: String(r[1]) })]));
+  });
+  if (O.topics.length) {
+    c.appendChild(el("h2", { text: L.topics }));
+    O.topics.slice(0, 5).forEach(function (t) { c.appendChild(el("div", { className: "row" }, [el("span", { text: t.name }), el("span", { text: String(t.pages) })])); });
+    if (O.topics.length > 5) c.appendChild(el("div", { className: "more", text: L.andMore(O.topics.length - 5) }));
+  }
+  var apps = S.apps.filter(function (a) { return a.installed; });
+  if (apps.length) {
+    c.appendChild(el("h2", { text: L.appsUsing }));
+    apps.forEach(function (a) {
+      c.appendChild(el("div", { className: "app" + (a.connected ? "" : " off") }, [el("span", { className: "dot" + (a.connected ? "" : " off") }), el("span", { text: a.connected ? a.name : L.notLinked(a.name) })]));
+    });
+  }
+}
+
+var MAIN = ["secret", "broken-link", "orphan", "old-idea", "to-ingest", "stale"];
+
+function renderRight() {
+  if (rightView === "panel" && sel && nodes[sel]) return showPanel(sel, false);
+  if (rightView.indexOf("care:") === 0) return showConcerned(rightView.slice(5), false);
+  rightView = "activity";
+  var c = document.getElementById("right");
+  c.textContent = "";
+  c.appendChild(el("h2", { text: L.recent }));
+  // Several saves in a row on the same page read as one line
+  var groups = [];
+  O.recent.forEach(function (x) {
+    var g = groups[groups.length - 1];
+    if (g && g.agent === x.agent && g.page === x.page && g.date === x.date && g.action === x.action) g.n++;
+    else groups.push({ agent: x.agent, page: x.page, date: x.date, action: x.action, n: 1 });
+  });
+  if (!groups.length) c.appendChild(el("p", { className: "more", text: L.noRecent }));
+  groups.slice(0, 8).forEach(function (g) {
+    var did = (L.did[g.action] || L.did.other)(g.n);
+    c.appendChild(el("div", { className: "change" }, [
+      el("span", { className: "who", text: who(g.agent) + " " }),
+      el("span", { className: "what", text: did + " " }),
+      g.page && nodes[g.page] ? pageButton(g.page) : null,
+      el("span", { className: "what", text: (g.page && nodes[g.page] ? ", " : "") + when(g.date) })
+    ]));
+  });
+  c.appendChild(el("h2", { text: L.care }));
+  var shown = 0;
+  MAIN.forEach(function (k) {
+    var n = O.problems.filter(function (p) { return p.kind === k; }).length;
+    if (!n) return;
+    shown++;
+    c.appendChild(el("button", { type: "button", className: "care" + (k === "secret" ? " bad" : ""), on: { click: function () { showConcerned(k, true); } } }, [el("strong", { text: String(n) }), el("span", { text: L.careKinds[k] })]));
+  });
+  var other = O.problems.filter(function (p) { return MAIN.indexOf(p.kind) < 0; }).length;
+  if (other) c.appendChild(el("div", { className: "care quiet" }, [el("strong", { text: String(other) }), el("span", { text: L.otherProblems })]));
+  if (!shown && !other) c.appendChild(el("p", { className: "more", text: L.nothingToFix }));
+}
+
+// The pages a kind of problem concerns; the graph moves to the first one
+function showConcerned(kind, move) {
+  rightView = "care:" + kind;
+  var paths = [];
+  O.problems.forEach(function (p) { if (p.kind === kind && p.path && paths.indexOf(p.path) < 0) paths.push(p.path); });
+  var c = document.getElementById("right");
+  c.textContent = "";
+  var back = btn(L.back, function () { rightView = "activity"; renderRight(); });
+  c.appendChild(el("div", { className: "panel-head" }, [el("h3", { text: L.careKinds[kind], tabIndex: -1 }), back]));
+  c.appendChild(el("h2", { text: L.concerned }));
+  paths.forEach(function (p) { c.appendChild(el("div", { className: "row" }, [nodes[p] ? pageButton(p) : el("span", { text: p })])); });
+  if (move) {
+    c.querySelector("h3").focus();
+    var first = paths.filter(function (p) { return nodes[p]; })[0];
+    if (first) { cursor = first; focusGraph(first); }
+  }
+}
+
+function showPanel(id, focus) {
+  rightView = "panel";
+  var c = document.getElementById("right");
+  api("GET", "/api/page?path=" + encodeURIComponent(id)).then(function (p) {
+    if (sel !== id) return;
+    c.textContent = "";
+    var title = el("h3", { text: p.name, tabIndex: -1 });
+    c.appendChild(el("div", { className: "panel-head" }, [title, btn(L.close, function () { select(null); })]));
+    c.appendChild(el("div", { className: "meta", text: [L.kindOf[p.kind] + (p.type && p.type !== p.kind ? " (" + p.type + ")" : ""), p.created && L.created(when(p.created)), p.updated && L.updated(when(p.updated))].filter(Boolean).join(", ") }));
+    [[L.linksOut, p.out], [L.linksIn, p.in]].forEach(function (r) {
+      c.appendChild(el("h2", { text: r[0] }));
+      c.appendChild(r[1].length ? el("div", { className: "links" }, r[1].map(pageButton)) : el("div", { className: "more", text: L.none }));
+    });
+    if (p.excerpt) c.appendChild(el("div", { className: "excerpt", text: p.excerpt }));
+    O.problems.filter(function (x) { return x.path === id && L.issueText[x.kind]; }).forEach(function (x) {
+      var text = typeof L.issueText[x.kind] === "function" ? L.issueText[x.kind](x.detail) : L.issueText[x.kind];
+      var box = el("div", { className: "issue" + (x.kind === "secret" ? " bad" : "") }, [el("div", { text: text })]);
+      if (x.ok) box.appendChild(btn(L.dismiss[x.kind], function (e) {
+        busy(e.currentTarget, true);
+        api("POST", "/api/dismiss", { path: id, ok: x.ok })
+          .then(function () { toast(L.dismissed); return loadOverview(); })
+          .then(renderDash)
+          .catch(function (err) { toast(err.message, true); });
+      }));
+      c.appendChild(box);
+    });
+    c.appendChild(el("div", { className: "acts" }, [btn(L.openFile, function () { api("POST", "/api/open-page", { path: id }).catch(function (e) { toast(e.message, true); }); }, true)]));
+    if (focus) title.focus();
+  }).catch(function (e) { toast(e.message, true); });
+}
+
+function select(id) {
+  if (id && !sel) opener = document.activeElement;
+  sel = id;
+  if (id) { cursor = id; showPanel(id, true); if (mode === "nearby") renderGraph(); else focusGraph(id); }
+  else {
+    rightView = "activity";
+    renderRight();
+    if (mode === "nearby") renderGraph(); else redraw();
+    if (opener && document.contains(opener)) opener.focus();
+    opener = null;
+  }
+  announce();
+}
+
+function renderModes() {
+  var m = document.getElementById("modes");
+  m.textContent = "";
+  ["overview", "nearby", "list"].forEach(function (k) {
+    m.appendChild(el("button", { type: "button", text: L.modes[k], "aria-pressed": mode === k ? "true" : "false", on: { click: function () { mode = k; renderModes(); renderGraph(); } } }));
+  });
+  var lg = document.getElementById("legend");
+  lg.textContent = "";
+  ["memory", "wiki", "journal", "raw"].forEach(function (k) {
+    if (O.nodes.some(function (n) { return n.kind === k; })) lg.appendChild(el("span", null, [el("i", { style: "background:var(--k-" + k + ")" }), L.kinds[k]]));
+  });
+}
+
+// Which pages the current mode shows
+function visible() {
+  if (mode !== "nearby") return O.nodes;
+  var center = sel || cursor || O.last || (O.nodes[0] && O.nodes[0].id);
+  var keep = {};
+  keep[center] = true;
+  O.edges.forEach(function (e) { if (e[0] === center) keep[e[1]] = true; if (e[1] === center) keep[e[0]] = true; });
+  return O.nodes.filter(function (n) { return keep[n.id]; });
+}
+
+function neighbours(id) {
+  var out = [];
+  O.edges.forEach(function (e) {
+    var other = e[0] === id ? e[1] : e[1] === id ? e[0] : null;
+    if (other && out.indexOf(other) < 0) out.push(other);
+  });
+  return out;
+}
+
+function renderGraph() {
+  var graph = document.getElementById("graph");
+  var list = document.getElementById("list");
+  var empty = document.getElementById("empty");
+  var cap = document.getElementById("caption");
+  empty.className = "empty hidden";
+  if (O.nodes.length < 3) {
+    graph.className = "hidden"; list.className = "list hidden";
+    empty.textContent = "";
+    empty.appendChild(el("b", { text: L.emptyTitle }));
+    empty.appendChild(el("span", { text: L.emptyHow }));
+    empty.className = "empty";
+    cap.textContent = "";
+    return;
+  }
+  var shown = visible();
+  cap.textContent = mode === "nearby" ? L.showing.near(nameOf(sel || cursor || O.last || shown[0].id)) : L.showing.all(O.nodes.length);
+  if (mode === "list") {
+    graph.className = "hidden";
+    list.className = "list";
+    renderList();
+    return;
+  }
+  list.className = "list hidden";
+  graph.className = "";
+  var ids = {};
+  shown.forEach(function (n) { ids[n.id] = true; });
+  // Reuse the node objects force-graph already placed, so nothing jumps when the data reloads
+  var data = {
+    nodes: shown.map(function (n) { var o = nodes[n.id] || {}; Object.keys(n).forEach(function (k) { o[k] = n[k]; }); nodes[n.id] = o; return o; }),
+    links: O.edges.filter(function (e) { return ids[e[0]] && ids[e[1]]; }).map(function (e) { return { source: e[0], target: e[1] }; })
+  };
+  if (!G) makeGraph(graph);
+  // Same pages and links as last time (back on the window, after a dismiss): leave the graph as the person left it
+  var shape = mode + "|" + data.nodes.map(function (n) { return n.id; }).join(",") + "|" + data.links.map(function (l) { return l.source + ">" + l.target; }).join(",");
+  if (shape === lastShape) { redraw(); return; }
+  // Fit the view only when what is shown changes on purpose: first open, or another mode or centre
+  if (lastShape === null || shape.split("|")[0] !== lastShape.split("|")[0] || mode === "nearby") fitSoon = true;
+  lastShape = shape;
+  G.width(graph.clientWidth).height(graph.clientHeight).graphData(data);
+}
+
+var fitSoon = false;
+var lastShape = null;
+// Size on screen stays about the same at any zoom: a bit bigger zoomed in, never balloons
+// What the graph highlights: the page under the mouse, the open page, or the keyboard's page while the graph has focus
+function lit() { return hover || sel || (document.activeElement === document.getElementById("stage") ? cursor : null); }
+
+function radius(n, scale) { return (4 + Math.sqrt(n.links || 0) * 2.4) * Math.max(0.6, Math.min(scale, 1.4)) / scale; }
+
+function makeGraph(box) {
+  var still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  G = ForceGraph()(box)
+    .nodeId("id")
+    .nodeLabel(null)
+    .linkColor(function (l) { var f = lit(); return f && (l.source.id === f || l.target.id === f) ? css("--accent") : css("--edge"); })
+    .linkWidth(function (l) { var f = lit(); return f && (l.source.id === f || l.target.id === f) ? 1.6 : 1; })
+    .nodeCanvasObject(function (n, ctx, scale) {
+      var f = lit(), near = f ? neighbours(f).concat([f]) : null, dim = near && near.indexOf(n.id) < 0, r = radius(n, scale);
+      ctx.globalAlpha = dim ? 0.25 : 1;
+      ctx.fillStyle = css("--k-" + n.kind);
+      ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, 2 * Math.PI); ctx.fill();
+      if (n.id === sel || (n.id === cursor && n.id === f)) {
+        ctx.strokeStyle = css("--ink"); ctx.lineWidth = 2 / scale;
+        ctx.beginPath(); ctx.arc(n.x, n.y, r + 3 / scale, 0, 2 * Math.PI); ctx.stroke();
+      }
+      // Labels only where they help: big pages, the focused neighbourhood, or zoomed in
+      if (!dim && (n.links >= 4 || scale > 1.8 || (near && near.indexOf(n.id) >= 0))) {
+        ctx.fillStyle = css("--ink");
+        ctx.font = (n.id === f ? "600 " : "") + 12 / scale + "px system-ui, sans-serif";
+        ctx.textBaseline = "middle";
+        ctx.fillText(n.name, n.x + r + 4 / scale, n.y);
+      }
+      ctx.globalAlpha = 1;
+    })
+    .nodePointerAreaPaint(function (n, color, ctx, scale) { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(n.x, n.y, radius(n, scale) + 4 / scale, 0, 2 * Math.PI); ctx.fill(); })
+    .onNodeHover(function (n) { hover = n ? n.id : null; box.style.cursor = n ? "pointer" : null; })
+    .onNodeClick(function (n) { select(n.id); })
+    .onBackgroundClick(function () { if (sel) select(null); })
+    .cooldownTime(4000)
+    .maxZoom(4)
+    .onEngineStop(function () { if (fitSoon) { fitSoon = false; G.zoomToFit(still ? 0 : 400, 80); } });
+  // Pages with no links would drift to the edges: a pull to the middle keeps them in view, stronger
+  // for them than for linked pages, which their links already hold
+  var pulled = [];
+  function gravity(alpha) { pulled.forEach(function (n) { var k = (n.links ? 0.02 : 0.08) * alpha; n.vx -= n.x * k; n.vy -= n.y * k; }); }
+  gravity.initialize = function (list) { pulled = list; };
+  G.d3Force("gravity", gravity);
+  G.d3Force("charge").strength(-90);
+  if (still) G.warmupTicks(200).cooldownTicks(0);
+  new ResizeObserver(function () { if (G && box.clientWidth) G.width(box.clientWidth).height(box.clientHeight); }).observe(box);
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", redraw);
+}
+
+// force-graph repaints on its own while things move; after a state change it needs a nudge
+function redraw() { if (G) G.linkColor(G.linkColor()); }
+
+function focusGraph(id) {
+  var n = nodes[id];
+  redraw();
+  if (G && n && n.x !== undefined && mode !== "list") G.centerAt(n.x, n.y, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 400);
+}
+
+function announce() {
+  var id = sel || cursor;
+  document.getElementById("live").textContent = id && nodes[id] ? L.announce(nameOf(id), neighbours(id).length) : "";
+}
+
+function renderList() {
+  var list = document.getElementById("list");
+  var q = document.getElementById("search").value.trim().toLowerCase();
+  list.textContent = "";
+  O.nodes.slice().sort(function (a, b) { return a.name.localeCompare(b.name); })
+    .filter(function (n) { return !q || n.name.toLowerCase().indexOf(q) >= 0; })
+    .forEach(function (n) {
+      list.appendChild(el("button", { type: "button", on: { click: function () { select(n.id); } } }, [el("span", { className: "dot", style: "--k:var(--k-" + n.kind + ")" }), n.name]));
+    });
+}
+
+// Arrow keys walk along the links: the neighbour closest to the arrow's direction
+document.getElementById("stage").addEventListener("keydown", function (e) {
+  if (!O || mode === "list" || e.target.id !== "stage") return;
+  var dirs = { ArrowRight: 0, ArrowDown: 90, ArrowLeft: 180, ArrowUp: -90 };
+  if (e.key in dirs) {
+    e.preventDefault();
+    if (!cursor || !nodes[cursor]) { cursor = (O.nodes.slice().sort(function (a, b) { return b.links - a.links; })[0] || {}).id; }
+    else {
+      var from = nodes[cursor], best = null, bestDiff = 1e9;
+      neighbours(cursor).forEach(function (id) {
+        var to = nodes[id];
+        if (!to || to.x === undefined) return;
+        var a = Math.atan2(to.y - from.y, to.x - from.x) * 180 / Math.PI, diff = Math.abs(((a - dirs[e.key] + 540) % 360) - 180);
+        if (diff < bestDiff) { bestDiff = diff; best = id; }
+      });
+      if (best) cursor = best;
+    }
+    focusGraph(cursor);
+    announce();
+  } else if (e.key === "Enter" && cursor) { e.preventDefault(); select(cursor); }
+});
+document.addEventListener("keydown", function (e) { if (e.key === "Escape" && sel) select(null); });
+document.getElementById("stage").addEventListener("focus", redraw);
+document.getElementById("stage").addEventListener("blur", redraw);
+
+// Search: names that match, Enter or a click picks one
+(function () {
+  var input = document.getElementById("search");
+  var box = document.getElementById("results");
+  function hits() {
+    var q = input.value.trim().toLowerCase();
+    return q && O ? O.nodes.filter(function (n) { return n.name.toLowerCase().indexOf(q) >= 0; }).slice(0, 8) : [];
+  }
+  function pick(id) { input.value = ""; box.className = "results hidden"; if (mode === "list") renderList(); select(id); }
+  input.addEventListener("input", function () {
+    if (mode === "list") { renderList(); box.className = "results hidden"; return; }
+    var h = hits();
+    box.textContent = "";
+    h.forEach(function (n, i) { box.appendChild(el("button", { type: "button", className: i ? "" : "on", text: n.name, on: { mousedown: function (e) { e.preventDefault(); pick(n.id); } } })); });
+    box.className = h.length ? "results" : "results hidden";
+  });
+  input.addEventListener("keydown", function (e) {
+    if (e.key === "Enter") { var h = hits(); if (h.length) pick(h[0].id); }
+    // Esc here only clears the search: the open page stays open
+    if (e.key === "Escape") { e.stopPropagation(); input.value = ""; box.className = "results hidden"; if (mode === "list") renderList(); }
+  });
+  input.addEventListener("blur", function () { box.className = "results hidden"; });
+})();
+
+document.getElementById("to-settings").addEventListener("click", function () { location.hash = "settings"; });
+window.addEventListener("hashchange", function () { if (S) render(); });
+// Back on the window: read the memory again, an AI may have saved something meanwhile
+window.addEventListener("focus", function () {
+  if (!S || !S.configured || location.hash === "#settings") return;
+  api("GET", "/api/state").then(function (s) { S = s; return loadOverview(); }).then(renderDash).catch(function () {});
+});
 
 function load() {
-  return api("GET", "/api/state").then(function (s) { S = s; render(); });
+  return api("GET", "/api/state").then(function (s) {
+    var was = S && S.configured;
+    S = s;
+    // Just set up from the welcome: straight into the dashboard
+    if (S.configured && !was) O = null;
+    render();
+  });
 }
 
-load().catch(function (e) { say(e.message, "bad"); });
+load().catch(function (e) {
+  document.getElementById("shell").className = "shell";
+  var app = document.getElementById("app");
+  app.textContent = "";
+  app.appendChild(el("p", { className: "note bad", text: e.message }));
+});
 </script>
 </body>
 </html>

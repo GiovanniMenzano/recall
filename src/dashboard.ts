@@ -1,17 +1,21 @@
 // The dashboard's API: what the page in the browser (and later the Tauri window) can ask and change.
 // Every call needs the token that was in the address Recall opened, so other programs and web
 // pages cannot change the settings or the apps
+import { spawn } from "node:child_process";
 import { promises as fs } from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { timingSafeEqual } from "node:crypto";
 import { App, Launch, configure, installedApps, isConnected, knownApps } from "./apps.js";
-import { Kb } from "./kb.js";
+import { Kb, parseFrontmatter, setFrontmatterField, today } from "./kb.js";
+import { overview, pageInfo } from "./overview.js";
+import { lintIssues } from "./tools.js";
 import { LANGS, Lang, parseLang, systemLang } from "./labels.js";
 // Each language named in itself, so a person finds their own in the list
 const NATIVE: Record<Lang, string> = { en: "English", it: "Italiano" };
 import { FolderState, inspectFolder, moveMemory } from "./relocate.js";
 import { DEFAULT_FOLDER, loadSettings, saveSettings } from "./settings.js";
+import { quote } from "./setup.js";
 import { initIfEmpty } from "./templates.js";
 import { VERSION } from "./server.js";
 import { PAGE } from "./dashboard-page.js";
@@ -44,10 +48,6 @@ function tokenOk(req: http.IncomingMessage, token: string): boolean {
   return got.length === want.length && timingSafeEqual(got, want);
 }
 
-function quote(s: string): string {
-  return /[\s"]/.test(s) ? `"${s.replace(/"/g, '\\"')}"` : s;
-}
-
 async function state(d: Dashboard) {
   const s = await loadSettings(d.settingsFile);
   const kb = s.kb ?? DEFAULT_FOLDER;
@@ -65,6 +65,7 @@ async function state(d: Dashboard) {
     langs: LANGS.map((id) => ({ id, name: NATIVE[id] })),
     memory: { folder, pages },
     apps,
+    graphStart: s.graphStart ?? "all",
     settingsFile: d.settingsFile,
     mcpUrl: d.mcpUrl,
     claudeCode: `claude mcp add -s user recall -- ${[d.launch.command, ...d.launch.args].map(quote).join(" ")}`,
@@ -111,6 +112,65 @@ async function setApps(d: Dashboard, id: unknown, connect: unknown) {
   return results;
 }
 
+// Opens the memory folder in the file manager. Only ever the saved folder, never a path from the
+// request, and no shell in between
+async function openFolder(d: Dashboard) {
+  const kb = (await loadSettings(d.settingsFile)).kb ?? DEFAULT_FOLDER;
+  if ((await inspectFolder(kb)) === "missing") throw new Error("The memory folder does not exist yet.");
+  const cmd = process.platform === "win32" ? "explorer.exe" : process.platform === "darwin" ? "open" : "xdg-open";
+  spawn(cmd, [kb], { detached: true, stdio: "ignore" }).on("error", () => {}).unref();
+  return { opened: kb };
+}
+
+// The saved memory, or null while there is none to show yet
+async function memory(d: Dashboard): Promise<{ dir: string; kb: Kb; lang: Lang } | null> {
+  const s = await loadSettings(d.settingsFile);
+  const dir = s.kb ?? DEFAULT_FOLDER;
+  return (await inspectFolder(dir)) === "memory" ? { dir, kb: new Kb(dir), lang: s.lang ?? systemLang() } : null;
+}
+
+const EMPTY = { nodes: [], edges: [], counts: { pages: 0, decisions: 0, ideas: 0, todos: 0 }, topics: [], recent: [], problems: [] };
+
+// Every path from the page must be one of the memory's own pages: nothing else is ever read, opened or changed
+async function page(d: Dashboard, rel: unknown) {
+  const m = await memory(d);
+  const p = m && typeof rel === "string" ? (await m.kb.pages()).find((x) => x.path === rel) : undefined;
+  if (!m || !p) throw new Error("Unknown page.");
+  return { ...m, page: p };
+}
+
+async function openPage(d: Dashboard, rel: unknown) {
+  const { dir, page: p } = await page(d, rel);
+  const cmd = process.platform === "win32" ? "explorer.exe" : process.platform === "darwin" ? "open" : "xdg-open";
+  spawn(cmd, [path.join(dir, p.path)], { detached: true, stdio: "ignore" }).on("error", () => {}).unref();
+  return { opened: p.path };
+}
+
+// One dismiss at a time: two quick clicks on one page would each rewrite the old text and lose the other
+let dismissing: Promise<unknown> = Promise.resolve();
+function dismiss(d: Dashboard, rel: unknown, ok: unknown) {
+  const run = dismissing.then(() => dismissOne(d, rel, ok));
+  dismissing = run.catch(() => {});
+  return run;
+}
+
+// "Not a secret", "It's fine" and "Still true": only for a problem lint reports right now on that page
+async function dismissOne(d: Dashboard, rel: unknown, ok: unknown) {
+  const { kb, lang, page: p } = await page(d, rel);
+  // Only problems that carry an ok token can be dismissed: without this, undefined would match the others
+  if (typeof ok !== "string" || !ok) throw new Error("That problem is not on this page.");
+  if (!p.hasFrontmatter || p.frontmatterError) throw new Error("Fix the page's header first: it is not valid.");
+  const issue = (await lintIssues(kb, { lang })).issues.find((i) => i.path === p.path && i.ok === ok);
+  if (!issue) throw new Error("That problem is not on this page.");
+  const list = Array.isArray(p.data.ok) ? p.data.ok.map(String) : [];
+  const next = issue.ok === "stale" ? setFrontmatterField(p.text, "updated", today()) : setFrontmatterField(p.text, "ok", JSON.stringify([...list, issue.ok]));
+  // A hand-written ok list over several lines would be cut by the one-line rewrite: refuse instead of breaking the page
+  if (parseFrontmatter(next).error) throw new Error("Could not update the page's header: edit its ok field by hand.");
+  await kb.writeAtomic(p.path, next);
+  await kb.appendLog("dashboard", "edit", `dismissed ${issue.kind} -> [[${p.name}]]`);
+  return { done: true };
+}
+
 // Returns false when the request is not for the dashboard, so the caller can handle it
 export async function handleDashboard(req: http.IncomingMessage, res: http.ServerResponse, url: URL, d: Dashboard): Promise<boolean> {
   if (req.method === "GET" && url.pathname === "/") {
@@ -128,6 +188,25 @@ export async function handleDashboard(req: http.IncomingMessage, res: http.Serve
     if (req.method === "POST" && url.pathname === "/api/memory") {
       const b = await body(req);
       return json(res, 200, await changeMemory(d, b.kb, b.lang, b.mode)), true;
+    }
+    if (req.method === "POST" && url.pathname === "/api/open") return json(res, 200, await openFolder(d)), true;
+    if (req.method === "GET" && url.pathname === "/api/overview") {
+      const m = await memory(d);
+      return json(res, 200, m ? await overview(m.kb, { lang: m.lang }) : EMPTY), true;
+    }
+    if (req.method === "GET" && url.pathname === "/api/page") {
+      const { kb, page: p } = await page(d, url.searchParams.get("path"));
+      return json(res, 200, await pageInfo(kb, p.path)), true;
+    }
+    if (req.method === "POST" && url.pathname === "/api/open-page") return json(res, 200, await openPage(d, (await body(req)).path)), true;
+    if (req.method === "POST" && url.pathname === "/api/dismiss") {
+      const b = await body(req);
+      return json(res, 200, await dismiss(d, b.path, b.ok)), true;
+    }
+    if (req.method === "POST" && url.pathname === "/api/settings") {
+      const g = (await body(req)).graphStart;
+      if (g !== "all" && g !== "last") throw new Error("graphStart must be all or last.");
+      return json(res, 200, await saveSettings({ graphStart: g }, d.settingsFile)), true;
     }
     if (req.method === "POST" && url.pathname === "/api/apps") {
       const b = await body(req);

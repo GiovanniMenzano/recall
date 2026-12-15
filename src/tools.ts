@@ -1,9 +1,10 @@
+import { promises as fs } from "node:fs";
 import path from "node:path";
 import { Kb, KEBAB, Page, ToolError, extractLinks, parseFrontmatter, setFrontmatterField, today } from "./kb.js";
-import { findSecrets } from "./secrets.js";
-import { Options, openEntries } from "./memory.js";
+import { secretMatches } from "./secrets.js";
+import { Options, isKnowledge, openEntries } from "./memory.js";
 import { FIRST_CONVERSATION, LANG_NAMES, MANUAL } from "./manual.js";
-import { entryDate } from "./entries.js";
+import { entryDate, norm } from "./entries.js";
 import { addToIndex } from "./catalog.js";
 import { MEMORY_PAGES, WIKI_TYPES, foreignEntries, isMemoryPage, topicOf } from "./layout.js";
 
@@ -14,16 +15,8 @@ const LAYOUT = "Outside the standard layout (docs/kb-format.md)";
 
 export { ToolError };
 
-function norm(s: string): string {
-  return s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-}
-
 function isRaw(p: Page | string): boolean {
   return (typeof p === "string" ? p : p.path).startsWith("raw/");
-}
-
-function isKnowledge(p: Page): boolean {
-  return p.path.startsWith("wiki/") || p.path.startsWith("memory/");
 }
 
 function linkList(pages: Page[]): string {
@@ -200,13 +193,17 @@ export async function write(kb: Kb, args: WriteArgs, opts: Options = { lang: "en
   const isPage = rel !== "index.md";
   let content = args.content.replace(/\r\n/g, "\n");
 
-  const secrets = findSecrets(content);
-  if (secrets.length) {
-    throw new ToolError(`Refused: the content looks like it contains a secret (${secrets.join(", ")}). Secrets never go in the knowledge base.`);
-  }
-
   const pages = await kb.pages();
   const existing = pages.find((p) => p.path === rel);
+
+  // Only new lines: text already in the page is lint's job, or a known false positive would block every later save
+  // shortcut: a secret moved to another line of the same page is not new, lint still flags it
+  const old = new Set((existing?.text ?? "").split("\n").map((l) => l.trim()));
+  const fresh = content.split("\n").map((l) => (old.has(l.trim()) ? "" : l)).join("\n");
+  const secret = secretMatches(fresh)[0];
+  if (secret) {
+    throw new ToolError(`Refused: line ${secret.line} looks like it contains a secret (${secret.label}). Replace the value with <hidden> and save again.`);
+  }
   let type: unknown;
   let description: unknown;
   if (isPage) {
@@ -233,6 +230,8 @@ export async function write(kb: Kb, args: WriteArgs, opts: Options = { lang: "en
     content = setFrontmatterField(content, "created", String(created), true);
     content = setFrontmatterField(content, "updated", today());
     content = setFrontmatterField(content, "sources", "[]", true);
+    // Problems the user dismissed stay dismissed when an AI rewrites the page without the field
+    if (Array.isArray(existing?.data.ok) && fm.data.ok === undefined) content = setFrontmatterField(content, "ok", JSON.stringify(existing.data.ok.map(String)));
   }
 
   if (!content.endsWith("\n")) content += "\n";
@@ -257,46 +256,46 @@ export async function write(kb: Kb, args: WriteArgs, opts: Options = { lang: "en
 
 // ---------- lint ----------
 
-export async function lint(kb: Kb, opts: Options, staleDays = 180, ideaDays = 30): Promise<string> {
+export type IssueKind = "secret" | "broken-link" | "layout" | "duplicate" | "frontmatter" | "filename" | "orphan"
+  | "not-in-index" | "to-ingest" | "stale" | "repo-missing" | "old-idea";
+// ok: what the dashboard writes in the page's ok field to dismiss it ("stale" means: set updated to today)
+export interface Issue { kind: IssueKind; path?: string; detail: string; ok?: string }
+
+// What the person dismissed from the dashboard, kept in the page itself so every AI sees it
+function oks(p: Page): string[] {
+  return Array.isArray(p.data.ok) ? p.data.ok.map(String) : [];
+}
+
+export async function lintIssues(kb: Kb, opts: Options, staleDays = 180, ideaDays = 30): Promise<{ pages: number; issues: Issue[] }> {
   const pages = await kb.pages();
   const names = new Set(pages.map((p) => p.name.toLowerCase()));
   const index = pages.find((p) => p.path === "index.md");
-  const issues: Record<string, string[]> = {
-    "Secrets (remove now)": [],
-    "Broken links": [],
-    [LAYOUT]: [],
-    "Duplicate page names": [],
-    "Frontmatter problems": [],
-    "File names not lowercase-with-dashes": [],
-    "Orphan pages (nothing links to them)": [],
-    "Not listed in index.md": [],
-    "Sources waiting to be ingested": [],
-    [`Not updated for over ${staleDays} days (check they are still true)`]: [],
-    "Project repo_path not found on this computer": [],
-    [`Ideas waiting for over ${ideaDays} days (ask the user: decide or reject)`]: [],
-  };
-  const add = (k: string, v: string) => issues[k].push(v);
+  const issues: Issue[] = [];
+  const add = (kind: IssueKind, path: string | undefined, detail: string, ok?: string) => issues.push({ kind, path, detail, ok });
 
   for (const p of pages) {
-    const secrets = findSecrets(p.text);
-    if (secrets.length) add("Secrets (remove now)", `${p.path}: ${secrets.join(", ")}`);
+    for (const m of secretMatches(p.text)) {
+      const ok = `secret:${m.hash}`;
+      if (!oks(p).includes(ok)) add("secret", p.path, m.label, ok);
+    }
   }
 
   // The log is history: a page merged or renamed later must not turn old lines into errors
   for (const p of pages.filter((p) => !isRaw(p) && p.path !== "log.md")) {
-    const broken = [...new Set(p.links.filter((l) => !names.has(l)))];
-    if (broken.length) add("Broken links", `${p.path}: ${broken.map((l) => `[[${l}]]`).join(", ")}`);
+    for (const l of new Set(p.links.filter((l) => !names.has(l)))) {
+      if (!oks(p).includes(`link:${l}`)) add("broken-link", p.path, `[[${l}]]`, `link:${l}`);
+    }
   }
 
   // Files the format does not know are the user's business, and raw/ is not ours to rename
   const foreign = foreignEntries(await kb.files());
   const inLayout = (p: Page) => !isRaw(p) && !foreign.some((f) => (f.endsWith("/") ? p.path.startsWith(f) : p.path === f));
-  for (const f of foreign) add(LAYOUT, `${f} is not part of the format: move it into a topic or keep it on purpose`);
+  for (const f of foreign) add("layout", undefined, `${f} is not part of the format: move it into a topic or keep it on purpose`);
   for (const p of pages.filter((p) => p.path.startsWith("wiki/") && !topicOf(p.path))) {
-    add(LAYOUT, `${p.path}: pages go in wiki/<topic>/<topic>.md or wiki/<topic>/<topic>-<theme>.md`);
+    add("layout", p.path, `${p.path}: pages go in wiki/<topic>/<topic>.md or wiki/<topic>/<topic>-<theme>.md`);
   }
   for (const p of pages.filter((p) => p.path.startsWith("memory/") && !isMemoryPage(p.path))) {
-    add(LAYOUT, `${p.path}: memory/ holds only ${MEMORY_PAGES.join(", ")}`);
+    add("layout", p.path, `${p.path}: memory/ holds only ${MEMORY_PAGES.join(", ")}`);
   }
 
   const byName = new Map<string, string[]>();
@@ -304,56 +303,77 @@ export async function lint(kb: Kb, opts: Options, staleDays = 180, ideaDays = 30
     const k = p.name.toLowerCase();
     byName.set(k, [...(byName.get(k) ?? []), p.path]);
   }
-  for (const [n, paths] of byName) if (paths.length > 1) add("Duplicate page names", `${n}: ${paths.join(", ")}`);
+  for (const [n, paths] of byName) if (paths.length > 1) add("duplicate", paths[0], `${n}: ${paths.join(", ")}`);
 
   const cutoff = Date.now() - staleDays * 86400000;
   for (const p of pages.filter(isKnowledge)) {
-    if (!p.hasFrontmatter) add("Frontmatter problems", `${p.path}: no frontmatter`);
-    else if (p.frontmatterError) add("Frontmatter problems", `${p.path}: ${p.frontmatterError}`);
+    if (!p.hasFrontmatter) add("frontmatter", p.path, `${p.path}: no frontmatter`);
+    else if (p.frontmatterError) add("frontmatter", p.path, `${p.path}: ${p.frontmatterError}`);
     else {
       const missing = REQUIRED_KEYS.filter((k) => p.data[k] === undefined);
-      if (missing.length) add("Frontmatter problems", `${p.path}: missing ${missing.join(", ")}`);
+      if (missing.length) add("frontmatter", p.path, `${p.path}: missing ${missing.join(", ")}`);
       if (p.path.startsWith("wiki/") && p.data.type !== undefined && !WIKI_TYPES.includes(String(p.data.type))) {
-        add("Frontmatter problems", `${p.path}: type "${p.data.type}" is not one of ${WIKI_TYPES.join(", ")}`);
+        add("frontmatter", p.path, `${p.path}: type "${p.data.type}" is not one of ${WIKI_TYPES.join(", ")}`);
       }
     }
-    if (!KEBAB.test(p.name)) add("File names not lowercase-with-dashes", p.path);
+    if (!KEBAB.test(p.name)) add("filename", p.path, p.path);
 
     const updated = Date.parse(String(p.data.updated ?? ""));
-    if (!Number.isNaN(updated) && updated < cutoff) add(`Not updated for over ${staleDays} days (check they are still true)`, `${p.path} (updated ${p.data.updated})`);
+    if (!Number.isNaN(updated) && updated < cutoff) add("stale", p.path, `${p.path} (updated ${p.data.updated})`, "stale");
 
     const repo = p.data.repo_path;
-    if (p.data.type === "project" && typeof repo === "string" && repo.trim() && !(await exists(repo))) {
-      add("Project repo_path not found on this computer", `${p.path}: ${repo}`);
+    if (p.data.type === "project" && typeof repo === "string" && repo.trim() && !(await fs.access(repo).then(() => true, () => false))) {
+      add("repo-missing", p.path, `${p.path}: ${repo}`);
     }
   }
 
   for (const p of pages.filter((p) => p.path.startsWith("wiki/"))) {
     const back = kb.backlinks(p.name, pages);
-    if (!back.length) add("Orphan pages (nothing links to them)", p.path);
-    else if (index && !index.links.includes(p.name.toLowerCase())) add("Not listed in index.md", p.path);
+    if (!back.length) {
+      if (!oks(p).includes("orphan")) add("orphan", p.path, p.path, "orphan");
+    } else if (index && !index.links.includes(p.name.toLowerCase())) add("not-in-index", p.path, p.path);
   }
 
-  for (const p of pages.filter((p) => isRaw(p) && p.data.status === "to-ingest")) add("Sources waiting to be ingested", p.path);
+  for (const p of pages.filter((p) => isRaw(p) && p.data.status === "to-ingest")) add("to-ingest", p.path, p.path);
 
   const ideaCutoff = new Date(Date.now() - ideaDays * 86400000).toISOString().slice(0, 10);
   for (const { page, line } of openEntries(pages, "idea", opts.lang)) {
     const d = entryDate(line);
-    if (d && d < ideaCutoff) add(`Ideas waiting for over ${ideaDays} days (ask the user: decide or reject)`, `${page.path}: ${line.replace(/^[-*]\s+/, "")}`);
+    if (d && d < ideaCutoff) add("old-idea", page.path, `${page.path}: ${line.replace(/^[-*]\s+/, "")}`);
   }
-
-  const found = Object.entries(issues).filter(([, v]) => v.length);
-  const head = `Checked ${pages.length} pages.`;
-  if (!found.length) return `${head} No problems found.`;
-  return [head, ...found.map(([k, v]) => `## ${k} (${v.length})\n${v.map((x) => `- ${x}`).join("\n")}`)].join("\n\n");
+  return { pages: pages.length, issues };
 }
 
-async function exists(p: string): Promise<boolean> {
-  const { access } = await import("node:fs/promises");
-  try {
-    await access(p);
-    return true;
-  } catch {
-    return false;
+export async function lint(kb: Kb, opts: Options, staleDays = 180, ideaDays = 30): Promise<string> {
+  const { pages, issues } = await lintIssues(kb, opts, staleDays, ideaDays);
+  const headings: Record<IssueKind, string> = {
+    secret: "Secrets (remove now)",
+    "broken-link": "Broken links",
+    layout: LAYOUT,
+    duplicate: "Duplicate page names",
+    frontmatter: "Frontmatter problems",
+    filename: "File names not lowercase-with-dashes",
+    orphan: "Orphan pages (nothing links to them)",
+    "not-in-index": "Not listed in index.md",
+    "to-ingest": "Sources waiting to be ingested",
+    stale: `Not updated for over ${staleDays} days (check they are still true)`,
+    "repo-missing": "Project repo_path not found on this computer",
+    "old-idea": `Ideas waiting for over ${ideaDays} days (ask the user: decide or reject)`,
+  };
+  const found: Array<[string, string[]]> = [];
+  for (const kind of Object.keys(headings) as IssueKind[]) {
+    const mine = issues.filter((i) => i.kind === kind);
+    if (!mine.length) continue;
+    let lines = mine.map((i) => i.detail);
+    // Secrets and broken links are one issue per item but one line per page, as they always were
+    if (kind === "secret" || kind === "broken-link") {
+      const byPath = new Map<string, string[]>();
+      for (const i of mine) byPath.set(i.path!, [...new Set([...(byPath.get(i.path!) ?? []), i.detail])]);
+      lines = [...byPath].map(([p, d]) => `${p}: ${d.join(", ")}`);
+    }
+    found.push([headings[kind], lines]);
   }
+  const head = `Checked ${pages} pages.`;
+  if (!found.length) return `${head} No problems found.`;
+  return [head, ...found.map(([k, v]) => `## ${k} (${v.length})\n${v.map((x) => `- ${x}`).join("\n")}`)].join("\n\n");
 }

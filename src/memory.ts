@@ -27,10 +27,10 @@ function short(s: string, n = 100): string {
 
 function checkSecrets(text: string) {
   const found = findSecrets(text);
-  if (found.length) throw new ToolError(`Refused: this looks like it contains a secret (${found.join(", ")}). Secrets never go in the knowledge base.`);
+  if (found.length) throw new ToolError(`Refused: this looks like it contains a secret (${found.join(", ")}). Replace the value with <hidden> and save again.`);
 }
 
-function isKnowledge(p: Page): boolean {
+export function isKnowledge(p: Page): boolean {
   return p.path.startsWith("wiki/") || p.path.startsWith("memory/");
 }
 
@@ -187,6 +187,8 @@ export async function remember(kb: Kb, args: RememberArgs, opts: Options): Promi
     } else doc.insert(entry, target.section);
   }
 
+  // shortcut: two apps saving into the same page in the same instant can lose one entry (read, change, write
+  // without a lock). Add a lock file if that ever shows up in practice
   for (const [rel, doc] of docs) await kb.writeAtomic(rel, setFrontmatterField(doc.toString(), "updated", today()));
   const name = target.rel.split("/").pop()!.slice(0, -3);
   await kb.appendLog(args.agent ?? "ai", "memory", `${kind}: ${short(text)} -> [[${name}]]`);

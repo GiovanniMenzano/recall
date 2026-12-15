@@ -145,7 +145,7 @@ export async function configure(app: App, launch: Launch | null): Promise<Outcom
   const backup = `${app.file}.before-recall`;
   if (text && !(await exists(backup))) await fs.writeFile(backup, text, "utf8");
   await fs.mkdir(path.dirname(app.file), { recursive: true });
-  const tmp = `${app.file}.${process.pid}.tmp`;
+  const tmp = `${app.file}.${process.pid}.${Date.now()}.tmp`;
   await fs.writeFile(tmp, next, "utf8");
   await fs.rename(tmp, app.file);
   return launch ? (had ? "updated" : "added") : "removed";

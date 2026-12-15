@@ -66,6 +66,8 @@ updated: 2026-12-03
 
 Optional keys: `description` (one line, used in the index), and for projects `status`, `repo_path`, `repo_url`. Journal pages have `type: journal` and `date`.
 
+`ok` lists problems the person dismissed from the dashboard, so maintenance stops reporting them: `orphan` (nothing links here, on purpose), `link:<page>` (a link kept on purpose to a page still to write) and `secret:<hash>` (one match that is not a secret; the hash is 4 characters of its sha256, never the text). Only the person sets it.
+
 ## Entries
 
 Decisions, ideas, facts and to-dos are dated bullets:

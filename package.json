@@ -27,7 +27,8 @@
     "test": "vitest run",
     "start": "node dist/index.js",
     "pack:mcpb": "node scripts/pack-mcpb.mjs",
-    "build:exe": "node scripts/build-exe.mjs"
+    "build:exe": "node scripts/build-exe.mjs",
+    "vendor": "node scripts/vendor-force-graph.mjs"
   },
   "keywords": [
     "mcp",
@@ -46,6 +47,7 @@
     "@anthropic-ai/mcpb": "^2.1.2",
     "@types/node": "^24.19.4",
     "esbuild": "^0.28.2",
+    "force-graph": "1.52.1",
     "postject": "^1.0.0-alpha.6",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"

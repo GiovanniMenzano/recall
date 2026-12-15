@@ -50,15 +50,16 @@ export function startHttp(target: Target, opts: Options, port: number, dashboard
       return;
     }
     if (url.pathname !== "/mcp") return reply(res, 404, "Recall listens on /mcp.");
-    // Stateless: every request gets its own MCP server, and the files are the only shared state
-    const now = typeof target === "function" ? await target() : { kb: target, opts };
-    const mcp = createServer(now.kb, now.opts);
-    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
-    res.on("close", () => {
-      void transport.close();
-      void mcp.close();
-    });
+    // Stateless: every request gets its own MCP server, and the files are the only shared state.
+    // All inside the try: a memory folder that cannot be opened must answer 500, not stop the program
     try {
+      const now = typeof target === "function" ? await target() : { kb: target, opts };
+      const mcp = createServer(now.kb, now.opts);
+      const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+      res.on("close", () => {
+        void transport.close();
+        void mcp.close();
+      });
       await mcp.connect(transport);
       await transport.handleRequest(req, res);
     } catch (e) {

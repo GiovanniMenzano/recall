@@ -25,7 +25,8 @@ export function selfLaunch(): Launch {
   return script && isNode ? { command: process.execPath, args: [script] } : { command: process.execPath, args: [] };
 }
 
-function quote(s: string): string {
+// Quotes a command-line argument that has spaces or quotes in it
+export function quote(s: string): string {
   return /[\s"]/.test(s) ? `"${s.replace(/"/g, '\\"')}"` : s;
 }
 

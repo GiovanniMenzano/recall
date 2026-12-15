@@ -50,7 +50,13 @@ export async function selfInstall(): Promise<string> {
   const old = `${target}.old`;
   await fs.rm(old, { force: true }).catch(() => undefined);
   await fs.rename(target, old).catch(() => undefined);
-  await fs.copyFile(process.execPath, target);
+  try {
+    await fs.copyFile(process.execPath, target);
+  } catch (e) {
+    // Put the working copy back, or every app would point at a missing file
+    await fs.rename(old, target).catch(() => undefined);
+    throw e;
+  }
   if (process.platform !== "win32") await fs.chmod(target, 0o755);
   await fs.rm(old, { force: true }).catch(() => undefined);
   return target;
@@ -128,7 +134,8 @@ export async function openDashboard(launch: Launch, browser = true): Promise<voi
   );
   const port = (server.address() as { port: number }).port;
   await fs.mkdir(path.dirname(file), { recursive: true });
-  await fs.writeFile(file, JSON.stringify({ port, token }) + "\n", "utf8");
+  // Only this user may read the token: on a shared Mac or Linux the home folder can be open to others
+  await fs.writeFile(file, JSON.stringify({ port, token }) + "\n", { encoding: "utf8", mode: 0o600 });
   const url = `http://${HOST}:${port}/#t=${token}`;
   if (browser) openBrowser(url);
   console.log(MESSAGES[lang](url));

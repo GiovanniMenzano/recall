@@ -11,6 +11,8 @@ export interface Settings {
   kb?: string;
   lang?: Lang;
   port?: number;
+  // Where the dashboard graph opens: all pages, or around the last changed one
+  graphStart?: "all" | "last";
 }
 
 export const DEFAULT_FOLDER = path.join(os.homedir(), "Documents", "Recall");
@@ -40,13 +42,14 @@ export async function loadSettings(file = settingsFile()): Promise<Settings> {
   if (typeof j.kb === "string" && j.kb.trim()) s.kb = j.kb;
   if (LANGS.includes(j.lang as Lang)) s.lang = j.lang as Lang;
   if (Number.isInteger(j.port) && (j.port as number) > 0 && (j.port as number) < 65536) s.port = j.port as number;
+  if (j.graphStart === "all" || j.graphStart === "last") s.graphStart = j.graphStart;
   return s;
 }
 
 export async function saveSettings(patch: Settings, file = settingsFile()): Promise<Settings> {
   const next = { ...(await loadSettings(file)), ...patch };
   await fs.mkdir(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
   await fs.writeFile(tmp, JSON.stringify(next, null, 2) + "\n", "utf8");
   await fs.rename(tmp, file);
   return next;

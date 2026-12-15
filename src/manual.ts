@@ -25,6 +25,7 @@ This is the user's long-term memory. Nothing is forgotten: every entry has a kin
 - When something changes, pass supersedes with a quoted piece of the old entry. Use the same way to turn an idea into a decision or a rejection.
 - One fact lives on one page. Elsewhere, link to it with [[page]].
 - Never save secrets, source code or small talk.
+- Never add to a page's ok field unless the user says so.
 
 ### Where pages live
 - Every topic is a folder: wiki/<topic>/<topic>.md is its main page, wiki/<topic>/<topic>-<theme>.md the others (for example <topic>-decisions.md). Everything about a topic stays in its folder.

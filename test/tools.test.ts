@@ -6,7 +6,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { Kb, extractLinks, today } from "../src/kb.js";
 import { createServer } from "../src/server.js";
-import { lint, orient, read, search, write } from "../src/tools.js";
+import { lint, lintIssues, orient, read, search, write } from "../src/tools.js";
 import { checkpoint, remember, timeline } from "../src/memory.js";
 import { applyMigration, planMigration } from "../src/migrate.js";
 import { ensureBaseFiles, initIfEmpty } from "../src/templates.js";
@@ -16,6 +16,9 @@ import { setup } from "../src/setup.js";
 import { parseLang } from "../src/labels.js";
 import { loadSettings, saveSettings } from "../src/settings.js";
 import { allowed, startHttp } from "../src/http.js";
+import { findSecrets, secretMatches } from "../src/secrets.js";
+import { overview, pageInfo } from "../src/overview.js";
+import { PAGE } from "../src/dashboard-page.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 const EN = { lang: "en" as const };
@@ -479,6 +482,10 @@ describe("setup", () => {
       const s = await (await call("/api/state")).json();
       expect(s.configured).toBe(false);
       expect(s.apps.find((a: { id: string }) => a.id === "cursor")).toMatchObject({ installed: true, connected: false });
+      // No memory folder yet: nothing to open, and no file manager gets started
+      await saveSettings({ kb: path.join(root, "cfg", "nowhere") }, settingsFile);
+      expect((await call("/api/open", { method: "POST" })).status).toBe(400);
+      await fs.rm(settingsFile);
 
       const fresh = path.join(root, "cfg", "memory");
       expect((await call("/api/memory", { method: "POST", body: JSON.stringify({ kb: fresh, lang: "it", mode: "new" }) })).status).toBe(200);
@@ -537,5 +544,293 @@ describe("server", () => {
     } finally {
       http.close();
     }
+  });
+
+  it("answers 500 and keeps running when the memory folder cannot be opened", async () => {
+    const broken = await startHttp(async () => {
+      throw new Error("folder gone");
+    }, { lang: "en" }, 0);
+    const port = (broken.address() as { port: number }).port;
+    try {
+      const post = () => fetch(`http://127.0.0.1:${port}/mcp`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+      expect((await post()).status).toBe(500);
+      expect((await post()).status).toBe(500);
+    } finally {
+      broken.close();
+    }
+  });
+});
+
+describe("secrets", () => {
+  it("ignores placeholders and code", () => {
+    for (const s of ["apiKey: process.env.OPENAI_KEY", "api_key=<YOUR_API_KEY>", "api_key='[REDACTED]'", "password: ${DB_PASSWORD}",
+      "apiKey: 'your-api-key-here'", "secret: example-secret-value", "password = changeme123", "apiKey: crypto.randomBytes(32)",
+      "password: readFileSync('pw.txt')", "api_key: xxxxxxxxxxxx", "password: 'password123'", "apiKey: 'sk-your-key-here'",
+      "apiKey: gOptions.apiKey", "secret: 'supersecret'", "password = dummyvalue"]) expect(findSecrets(s), s).toEqual([]);
+  });
+
+  it("still catches real-looking values", () => {
+    expect(findSecrets("password: Tr0ub4dor&3xyz")).toEqual(["password or key assignment"]);
+    expect(findSecrets("api_key = 9f8e7d6c5b4a3f2e1d0c")).toEqual(["password or key assignment"]);
+    expect(findSecrets("token ghp_" + "a".repeat(36))).toEqual(["GitHub token"]);
+  });
+
+  it("reports line and a short hash, never the text", () => {
+    const m = secretMatches("ok\npassword: Tr0ub4dor&3xyz\n");
+    expect(m).toEqual([{ label: "password or key assignment", line: 2, hash: expect.stringMatching(/^[0-9a-f]{4}$/) }]);
+    expect(JSON.stringify(m)).not.toContain("Tr0ub4dor");
+  });
+});
+
+describe("saving and secrets", () => {
+  const page = (body: string) => `---\ntype: topic\ntags: []\nsources: []\ncreated: 2026-01-01\nupdated: 2026-01-01\n---\n${body}\n`;
+
+  it("write accepts a page whose old text has a false positive", async () => {
+    await put("wiki/x/x.md", page("# X\npassword: Tr0ub4dor&3xyz"));
+    await expect(write(kb, { path: "wiki/x/x.md", content: page("# X\npassword: Tr0ub4dor&3xyz\nA new line.") })).resolves.toContain("Updated");
+  });
+
+  it("write refuses a new secret and names the line", async () => {
+    const err = await write(kb, { path: "wiki/y/y.md", content: page("password: Tr0ub4dor&3xyz") }).catch((e: Error) => e.message);
+    expect(err).toMatch(/line 8 .*Replace the value with <hidden>/);
+    expect(err).not.toContain("Tr0ub4dor");
+  });
+
+  it("remember refusal says how to fix it", async () => {
+    await expect(remember(kb, { kind: "idea", text: "password: Tr0ub4dor&3xyz" }, EN)).rejects.toThrow(/Replace the value with <hidden>/);
+  });
+});
+
+describe("lint issues and the ok field", () => {
+  const fm = (extra = "") => `---\ntype: topic\ntags: []\nsources: []\ncreated: 2026-01-01\nupdated: 2026-01-01\n${extra}---\n`;
+
+  it("lintIssues returns kinds and ok tokens", async () => {
+    await put("wiki/lone/lone.md", fm() + "# Lone\n[[nowhere]]\npassword: Tr0ub4dor&3xyz\n");
+    const { issues } = await lintIssues(kb, EN);
+    const mine = issues.filter((i) => i.path === "wiki/lone/lone.md");
+    expect(mine).toContainEqual(expect.objectContaining({ kind: "orphan", ok: "orphan" }));
+    expect(mine).toContainEqual(expect.objectContaining({ kind: "broken-link", ok: "link:nowhere" }));
+    expect(mine.find((i) => i.kind === "secret")?.ok).toMatch(/^secret:[0-9a-f]{4}$/);
+  });
+
+  it("ok field silences a dismissed secret but not a new one", async () => {
+    await put("wiki/s/s.md", fm() + "password: Tr0ub4dor&3xyz\n");
+    const first = (await lintIssues(kb, EN)).issues.find((i) => i.kind === "secret" && i.path === "wiki/s/s.md")!;
+    await put("wiki/s/s.md", fm(`ok: [${first.ok}]\n`) + "password: Tr0ub4dor&3xyz\napi_key = 9f8e7d6c5b4a3f2e1d0c\n");
+    expect((await lintIssues(kb, EN)).issues.filter((i) => i.kind === "secret" && i.path === "wiki/s/s.md")).toHaveLength(1);
+  });
+
+  it("ok field silences orphan and one link only", async () => {
+    await put("wiki/o/o.md", fm("ok: [orphan, link:a]\n") + "[[a]] [[b]]\n");
+    const mine = (await lintIssues(kb, EN)).issues.filter((i) => i.path === "wiki/o/o.md");
+    expect(mine.some((i) => i.kind === "orphan")).toBe(false);
+    expect(mine.filter((i) => i.kind === "broken-link").map((i) => i.ok)).toEqual(["link:b"]);
+  });
+});
+
+describe("overview", () => {
+  const fm = "---\ntype: topic\ntags: []\nsources: []\ncreated: 2026-01-01\nupdated: 2026-01-01\n---\n";
+
+  it("overview counts topic decisions without a heading", async () => {
+    await put("wiki/recall/recall-decisions.md", fm + "# Recall: decisions\n\n- **2026-01-01**: One.\n- **2026-01-02**: Two.\n");
+    const o = await overview(kb, EN);
+    expect(o.counts.decisions).toBe(4); // two in memory/decisions.md, two here
+  });
+
+  it("overview leaves index and log out of the graph", async () => {
+    await put("wiki/graphify/graphify-notes.md", fm + "[[graphify]] [[missing-page]]\n");
+    const o = await overview(kb, EN);
+    const ids = o.nodes.map((n) => n.id);
+    expect(ids).not.toContain("index.md");
+    expect(ids).not.toContain("log.md");
+    expect(o.edges.every(([a, b]) => ids.includes(a) && ids.includes(b))).toBe(true);
+    expect(o.edges).toContainEqual(["wiki/graphify/graphify-notes.md", "wiki/graphify/graphify.md"]);
+  });
+
+  it("overview keeps pages with the same name apart", async () => {
+    await put("wiki/a/notes.md", fm + "a\n");
+    await put("wiki/b/notes.md", fm + "b\n");
+    const ids = (await overview(kb, EN)).nodes.map((n) => n.id);
+    expect(ids).toContain("wiki/a/notes.md");
+    expect(ids).toContain("wiki/b/notes.md");
+  });
+
+  it("overview reads recent changes newest first", async () => {
+    await put("log.md", "# Log\n\n- 2026-01-01 [claude-code] memory: decision: x -> [[decisions]]\n- 2026-01-02 [codex] edit: updated -> [[graphify]]\n");
+    const o = await overview(kb, EN);
+    expect(o.recent[0]).toEqual({ date: "2026-01-02", agent: "codex", action: "edit", page: "wiki/graphify/graphify.md" });
+    expect(o.recent[1].agent).toBe("claude-code");
+  });
+
+  it("overview survives a missing log and odd lines", async () => {
+    await fs.rm(path.join(root, "log.md"));
+    expect((await overview(kb, EN)).recent).toEqual([]);
+    await put("log.md", "garbage\n- 2026-01-01 [x] edit: no arrow\n");
+    expect((await overview(kb, EN)).recent).toEqual([{ date: "2026-01-01", agent: "x", action: "edit" }]);
+  });
+
+  it("overview picks the last changed page", async () => {
+    await put("journal/2026-01-03.md", "---\ntype: journal\n---\nday\n");
+    await put("log.md", "# Log\n- 2026-01-01 [x] edit: a -> [[graphify]]\n- 2026-01-02 [x] edit: b -> [[gone]]\n- 2026-01-03 [x] edit: c -> [[2026-01-03]]\n- 2026-01-03 [x] edit: d -> [[index]]\n");
+    expect((await overview(kb, EN)).last).toBe("wiki/graphify/graphify.md");
+  });
+
+  it("pageInfo refuses paths outside the page list", async () => {
+    expect(await pageInfo(kb, "../secret.md")).toBeNull();
+    expect(await pageInfo(kb, "nope.md")).toBeNull();
+    const info = await pageInfo(kb, "wiki/graphify/graphify.md");
+    expect(info).toMatchObject({ name: "graphify", kind: "wiki", type: "tool", out: ["memory/decisions.md"] });
+    expect(info!.excerpt).toContain("Builds code graphs");
+  });
+
+  it("overview handles 2000 pages", async () => {
+    for (let i = 0; i < 2000; i++) await put(`wiki/t${i}/t${i}.md`, fm + `[[t${i + 1}]]\n`);
+    const t = Date.now();
+    const o = await overview(kb, EN);
+    expect(Date.now() - t).toBeLessThan(2000);
+    expect(o.nodes.length).toBeGreaterThan(2000);
+  }, 60000);
+});
+
+describe("dashboard api", () => {
+  const launch = { command: "node", args: ["/x/index.js"] };
+  let server: Awaited<ReturnType<typeof startHttp>>;
+  let call: (p: string, init?: RequestInit, token?: string) => Promise<Response>;
+  let settingsFile: string;
+
+  beforeEach(async () => {
+    settingsFile = path.join(root, "..", `${path.basename(root)}-settings.json`);
+    await saveSettings({ kb: root, lang: "en" }, settingsFile);
+    server = await startHttp(root, EN, 0, { token: "abc123", settingsFile, launch, apps: [] });
+    const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    call = (p, init = {}, token = "abc123") => fetch(base + p, { ...init, headers: { "content-type": "application/json", "x-recall-token": token } });
+  });
+  afterEach(async () => {
+    server.close();
+    await fs.rm(settingsFile, { force: true });
+  });
+  const post = (p: string, body: unknown) => call(p, { method: "POST", body: JSON.stringify(body) });
+
+  it("overview needs the token and returns the graph", async () => {
+    expect((await call("/api/overview", {}, "wrong")).status).toBe(401);
+    expect((await (await call("/api/overview")).json()).nodes.length).toBeGreaterThan(0);
+  });
+
+  it("overview on a missing folder is empty", async () => {
+    await saveSettings({ kb: path.join(root, "nowhere") }, settingsFile);
+    const r = await call("/api/overview");
+    expect(r.status).toBe(200);
+    expect((await r.json()).nodes).toEqual([]);
+  });
+
+  it("page and open-page refuse paths outside the memory", async () => {
+    expect((await call("/api/page?path=" + encodeURIComponent("../x.md"))).status).toBe(400);
+    expect((await post("/api/open-page", { path: "C:/Windows/notepad.exe" })).status).toBe(400);
+    expect((await (await call("/api/page?path=wiki/graphify/graphify.md")).json()).name).toBe("graphify");
+  });
+
+  it("dismiss writes the ok field and a log line", async () => {
+    await put("wiki/lone/lone.md", "---\ntype: topic\ntags: []\nsources: []\ncreated: 2026-01-01\nupdated: 2026-01-01\n---\nalone\n");
+    expect((await post("/api/dismiss", { path: "wiki/lone/lone.md", ok: "orphan" })).status).toBe(200);
+    expect(await get("wiki/lone/lone.md")).toMatch(/^ok:.*orphan/m);
+    expect((await get("log.md")).trim().split("\n").pop()).toContain("[dashboard]");
+    expect((await post("/api/dismiss", { path: "wiki/lone/lone.md", ok: "made-up" })).status).toBe(400);
+  });
+
+  it("dismiss refuses a page with broken frontmatter", async () => {
+    const broken = "---\ntype: [oops\n---\nalone\n";
+    await put("wiki/bad/bad.md", broken);
+    expect((await post("/api/dismiss", { path: "wiki/bad/bad.md", ok: "orphan" })).status).toBe(400);
+    expect(await get("wiki/bad/bad.md")).toBe(broken);
+  });
+
+  it("still true sets updated to today", async () => {
+    await put("wiki/old/old.md", "---\ntype: topic\ntags: []\nsources: []\ncreated: 2020-01-01\nupdated: 2020-01-01\n---\n[[graphify]]\n");
+    expect((await post("/api/dismiss", { path: "wiki/old/old.md", ok: "stale" })).status).toBe(200);
+    expect(await get("wiki/old/old.md")).toContain(`updated: ${today()}`);
+  });
+
+  it("saves the graph start setting", async () => {
+    expect((await post("/api/settings", { graphStart: "last" })).status).toBe(200);
+    expect((await (await call("/api/state")).json()).graphStart).toBe("last");
+    expect((await post("/api/settings", { graphStart: "x" })).status).toBe(400);
+  });
+});
+
+describe("dashboard page", () => {
+  it("page inlines force-graph and calls nothing outside", () => {
+    expect(PAGE).toContain("ForceGraph");
+    const urls = PAGE.match(/https?:\/\/[^\s"'`)<>]+/g) ?? [];
+    // The extension download is a link the person clicks, not a request the page makes
+    const own = "https://github.com/GiovanniMenzano/recall/releases/";
+    expect(urls.filter((u) => !u.startsWith("http://www.w3.org/") && !u.startsWith(own))).toEqual([]);
+    expect(PAGE).not.toMatch(/<link[^>]+stylesheet/i);
+    expect(PAGE).not.toMatch(/<\/script>[\s\S]*<\/script>[\s\S]*<\/script>[\s\S]*<\/script>/); // two scripts: the library and ours
+  });
+
+  it("page has every label in both languages", () => {
+    for (const id of ["pages", "decisions", "ideas", "todo", "overview", "nearby", "list", "graphStart"]) {
+      expect(PAGE.match(new RegExp(`\\b${id}: `, "g"))?.length ?? 0, id).toBeGreaterThanOrEqual(2);
+    }
+  });
+
+  it("page scripts parse, so the template literal did not eat an escape", () => {
+    const scripts = [...PAGE.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+    expect(scripts.length).toBe(2);
+    for (const s of scripts) expect(() => new Function(s)).not.toThrow();
+  });
+});
+
+describe("final review fixes", () => {
+  const launch = { command: "node", args: ["/x/index.js"] };
+  let server: Awaited<ReturnType<typeof startHttp>>;
+  let settingsFile: string;
+  let post: (p: string, body: unknown) => Promise<Response>;
+
+  beforeEach(async () => {
+    settingsFile = path.join(root, "..", `${path.basename(root)}-settings2.json`);
+    await saveSettings({ kb: root, lang: "en" }, settingsFile);
+    server = await startHttp(root, EN, 0, { token: "abc123", settingsFile, launch, apps: [] });
+    const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    post = (p, body) => fetch(base + p, { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json", "x-recall-token": "abc123" } });
+  });
+  afterEach(async () => {
+    server.close();
+    await fs.rm(settingsFile, { force: true });
+  });
+
+  it("dismissing a broken link whose name has a colon or a comma keeps the ok list readable", async () => {
+    await put("wiki/trip/trip.md", "---\ntype: topic\ntags: []\nsources: []\ncreated: 2026-01-01\nupdated: 2026-01-01\n---\n[[graphify]] [[Meeting notes: 2026]] [[Roma, viaggio]]\n");
+    const issues = (await lintIssues(new Kb(root), EN)).issues.filter((i) => i.path === "wiki/trip/trip.md" && i.kind === "broken-link");
+    for (const i of issues) expect((await post("/api/dismiss", { path: "wiki/trip/trip.md", ok: i.ok })).status).toBe(200);
+    const left = (await lintIssues(new Kb(root), EN)).issues.filter((i) => i.path === "wiki/trip/trip.md" && i.kind === "broken-link");
+    expect(issues.length).toBe(2);
+    expect(left).toEqual([]);
+  });
+
+  it("dismiss without an ok token changes nothing, even on a source to ingest", async () => {
+    const src = "---\ntype: source\nstatus: to-ingest\ncreated: 2026-01-01\n---\ntext\n";
+    await put("raw/x.md", src);
+    expect((await post("/api/dismiss", { path: "raw/x.md" })).status).toBe(400);
+    expect(await get("raw/x.md")).toBe(src);
+  });
+
+  it("a real secret after a placeholder on the same line is still found", () => {
+    expect(findSecrets("apiKey: <YOUR_KEY> password: Tr0ub4dor&3xyz")).not.toEqual([]);
+  });
+
+  it("two dismisses at once on one page keep both", async () => {
+    await put("wiki/trip/trip.md", "---\ntype: topic\ntags: []\nsources: []\ncreated: 2026-01-01\nupdated: 2026-01-01\n---\n[[nowhere-a]] [[nowhere-b]]\n");
+    const issues = (await lintIssues(new Kb(root), EN)).issues.filter((i) => i.path === "wiki/trip/trip.md" && i.kind === "broken-link");
+    const codes = await Promise.all(issues.map((i) => post("/api/dismiss", { path: "wiki/trip/trip.md", ok: i.ok }).then((r) => r.status)));
+    expect(codes).toEqual([200, 200]);
+    const left = (await lintIssues(new Kb(root), EN)).issues.filter((i) => i.path === "wiki/trip/trip.md" && i.kind === "broken-link");
+    expect(left).toEqual([]);
+  });
+
+  it("write keeps the ok field when the new text leaves it out", async () => {
+    await put("wiki/trip/trip.md", '---\ntype: topic\ntags: []\nsources: []\ncreated: 2026-01-01\nupdated: 2026-01-01\nok: ["orphan"]\n---\nold\n');
+    await write(new Kb(root), { path: "wiki/trip/trip.md", content: "---\ntype: topic\ntags: []\n---\nnew\n" }, EN);
+    expect(await get("wiki/trip/trip.md")).toContain('ok: ["orphan"]');
   });
 });
