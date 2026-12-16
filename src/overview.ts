@@ -7,7 +7,7 @@ import { Options, isKnowledge, openEntries } from "./memory.js";
 import { Issue, lintIssues } from "./tools.js";
 
 export type PageKind = "memory" | "wiki" | "journal" | "raw" | "other";
-export interface Node { id: string; name: string; kind: PageKind; topic?: string; updated?: string; links: number }
+export interface Node { id: string; name: string; title: string; kind: PageKind; topic?: string; updated?: string; links: number }
 export interface Change { date: string; agent: string; action: string; page?: string }
 export interface Overview {
   nodes: Node[];
@@ -19,7 +19,7 @@ export interface Overview {
   last?: string;
 }
 export interface PageInfo {
-  path: string; name: string; kind: PageKind; type?: string; created?: string; updated?: string;
+  path: string; name: string; title: string; kind: PageKind; type?: string; created?: string; updated?: string;
   out: string[]; in: string[]; excerpt: string;
 }
 
@@ -34,6 +34,21 @@ function kindOf(rel: string): PageKind {
 // The other top files are rules for the AIs, not memory
 function inGraph(p: Page): boolean {
   return !TOP_FILES.includes(p.path);
+}
+
+// Link and emphasis marks out of a heading: [[page|text]] reads as text, **word** as word
+function plain(s: string): string {
+  return s.replace(/\[\[[^\]|]+\|([^\]]+)\]\]/g, "$1").replace(/\[\[([^\]]+)\]\]/g, "$1").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/(\*\*|__|\*|`)(.+?)\1/g, "$2").replace(/\s+/g, " ").trim();
+}
+
+// What a person reads instead of the file name: the title field, else the first heading, else the
+// file name made readable, for pages written by hand without either
+export function titleOf(p: Page): string {
+  const t = (typeof p.data.title === "string" && plain(p.data.title)) || plain(/^#\s+(.+)$/m.exec(p.body)?.[1] ?? "");
+  if (t) return t;
+  const r = p.name.replace(/^\d{4}-\d{2}-\d{2}-/, "").replace(/--/g, " / ").replace(/-/g, " ").trim();
+  return r ? r[0].toUpperCase() + r.slice(1) : p.name;
 }
 
 function str(v: unknown): string | undefined {
@@ -82,6 +97,7 @@ export async function overview(kb: Kb, opts: Options): Promise<Overview> {
   const nodes: Node[] = graph.map((p) => ({
     id: p.path,
     name: p.name,
+    title: titleOf(p),
     kind: kindOf(p.path),
     topic: topicOf(p.path) ?? undefined,
     updated: str(p.data.updated),
@@ -132,6 +148,7 @@ export async function pageInfo(kb: Kb, rel: string): Promise<PageInfo | null> {
   return {
     path: p.path,
     name: p.name,
+    title: titleOf(p),
     kind: kindOf(p.path),
     type: str(p.data.type),
     created: str(p.data.created),

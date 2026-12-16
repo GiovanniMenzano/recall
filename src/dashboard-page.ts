@@ -141,7 +141,8 @@ export const PAGE = `<!doctype html>
   .panel-head { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; }
   .panel-head h3 { font-size:17px; margin:0 0 2px; word-break:break-word; }
   .panel-head h3:focus { outline:none; }
-  .meta { color:var(--soft); margin-bottom:10px; }
+  .meta { color:var(--soft); }
+  .file { color:var(--soft); font-size:12.5px; margin:2px 0 10px; overflow-wrap:anywhere; }
   .links { display:flex; flex-wrap:wrap; gap:4px 10px; }
   .excerpt { color:var(--soft); border-top:1px solid var(--line); padding-top:10px; margin-top:12px; white-space:pre-line; overflow-wrap:anywhere; }
   .issue { margin-top:12px; padding:10px 12px; border-radius:6px; background:var(--accent-soft); }
@@ -725,7 +726,9 @@ var nodes = {};        // id to the node object force-graph moves around
 // Colors are read once per frame: the graph asks for them for every point
 var colors = {};
 function css(v) { return colors[v] || (colors[v] = getComputedStyle(document.documentElement).getPropertyValue(v).trim()); }
-function nameOf(id) { return nodes[id] ? nodes[id].name : id.split("/").pop().replace(/[.]md$/, ""); }
+// Pages read by their title; the file name stays in the panel and in search
+function nameOf(id) { return nodes[id] ? nodes[id].title || nodes[id].name : id.split("/").pop().replace(/[.]md$/, ""); }
+function matches(n, q) { return !q || n.title.toLowerCase().indexOf(q) >= 0 || n.name.toLowerCase().indexOf(q) >= 0; }
 function localDay(offset) {
   var d = new Date(Date.now() - offset * 86400000);
   return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
@@ -743,7 +746,7 @@ function loadOverview() {
   return api("GET", "/api/overview").then(function (o) {
     O = o;
     // Names for the activity and the panel, before the graph has placed anything
-    O.nodes.forEach(function (n) { if (!nodes[n.id]) nodes[n.id] = { id: n.id, name: n.name }; });
+    O.nodes.forEach(function (n) { if (!nodes[n.id]) nodes[n.id] = { id: n.id, name: n.name, title: n.title }; });
     // Pages deleted since the last load stop being clickable
     var live = {};
     O.nodes.forEach(function (n) { live[n.id] = true; });
@@ -853,9 +856,10 @@ function showPanel(id, focus) {
   api("GET", "/api/page?path=" + encodeURIComponent(id)).then(function (p) {
     if (sel !== id) return;
     c.textContent = "";
-    var title = el("h3", { text: p.name, tabIndex: -1 });
+    var title = el("h3", { text: p.title, tabIndex: -1 });
     c.appendChild(el("div", { className: "panel-head" }, [title, btn(L.close, function () { select(null); })]));
     c.appendChild(el("div", { className: "meta", text: [L.kindOf[p.kind] + (p.type && p.type !== p.kind ? " (" + p.type + ")" : ""), p.created && L.created(when(p.created)), p.updated && L.updated(when(p.updated))].filter(Boolean).join(", ") }));
+    c.appendChild(el("div", { className: "file", text: p.path }));
     [[L.linksOut, p.out], [L.linksIn, p.in]].forEach(function (r) {
       c.appendChild(el("h2", { text: r[0] }));
       c.appendChild(r[1].length ? el("div", { className: "links" }, r[1].map(pageButton)) : el("div", { className: "more", text: L.none }));
@@ -1012,7 +1016,7 @@ function drawLabels(ctx, scale) {
   ctx.textBaseline = "middle";
   ctx.lineJoin = "round";
   list.forEach(function (n) {
-    var full = n.id === f, text = full || n.name.length <= 18 ? n.name : n.name.slice(0, 17) + "\u2026";
+    var t = n.title || n.name, full = n.id === f, text = full || t.length <= 22 ? t : t.slice(0, 21).trim() + "\u2026";
     ctx.font = (full ? "600 " : "") + 12 / scale + "px system-ui, sans-serif";
     var tw = ctx.measureText(text).width, r = radius(n, scale), gap = 6 / scale, h = 15 / scale, x = n.x + r + gap;
     // Near the right edge the label goes left of its point, so the column does not cut it
@@ -1089,10 +1093,10 @@ function renderList() {
   var list = document.getElementById("list");
   var q = document.getElementById("search").value.trim().toLowerCase();
   list.textContent = "";
-  O.nodes.slice().sort(function (a, b) { return a.name.localeCompare(b.name); })
-    .filter(function (n) { return !q || n.name.toLowerCase().indexOf(q) >= 0; })
+  O.nodes.slice().sort(function (a, b) { return a.title.localeCompare(b.title); })
+    .filter(function (n) { return matches(n, q); })
     .forEach(function (n) {
-      list.appendChild(el("button", { type: "button", on: { click: function () { select(n.id); } } }, [el("span", { className: "dot", style: "--k:var(--k-" + n.kind + ")" }), n.name]));
+      list.appendChild(el("button", { type: "button", on: { click: function () { select(n.id); } } }, [el("span", { className: "dot", style: "--k:var(--k-" + n.kind + ")" }), n.title]));
     });
 }
 
@@ -1130,14 +1134,14 @@ document.getElementById("stage").addEventListener("blur", redraw);
   var box = document.getElementById("results");
   function hits() {
     var q = input.value.trim().toLowerCase();
-    return q && O ? O.nodes.filter(function (n) { return n.name.toLowerCase().indexOf(q) >= 0; }).slice(0, 8) : [];
+    return q && O ? O.nodes.filter(function (n) { return matches(n, q); }).slice(0, 8) : [];
   }
   function pick(id) { input.value = ""; box.className = "results hidden"; if (mode === "list") renderList(); select(id); }
   input.addEventListener("input", function () {
     if (mode === "list") { renderList(); box.className = "results hidden"; return; }
     var h = hits();
     box.textContent = "";
-    h.forEach(function (n, i) { box.appendChild(el("button", { type: "button", className: i ? "" : "on", text: n.name, on: { mousedown: function (e) { e.preventDefault(); pick(n.id); } } })); });
+    h.forEach(function (n, i) { box.appendChild(el("button", { type: "button", className: i ? "" : "on", text: n.title, on: { mousedown: function (e) { e.preventDefault(); pick(n.id); } } })); });
     box.className = h.length ? "results" : "results hidden";
   });
   input.addEventListener("keydown", function (e) {

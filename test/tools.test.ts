@@ -828,6 +828,19 @@ describe("final review fixes", () => {
     expect(left).toEqual([]);
   });
 
+  it("pages show their title: the title field, else the first heading, else a readable file name", async () => {
+    const fm = "---\ntype: topic\ntags: []\n";
+    await put("wiki/trip/trip.md", `${fm}title: Viaggio a Roma\n---\n# Ignored heading\n`);
+    await put("wiki/trip/trip-plan.md", `${fm}---\nIntro\n# Piano di **viaggio** con [[trip|Roma]] e [[cv]]\n`);
+    await put("raw/2026-11-17-mempalace-export--cv-notes.md", "---\ntype: source\nstatus: ingested\n---\nno heading here\n");
+    const kb = new Kb(root);
+    const titles = Object.fromEntries((await overview(kb, EN)).nodes.map((n) => [n.id, n.title]));
+    expect(titles["wiki/trip/trip.md"]).toBe("Viaggio a Roma");
+    expect(titles["wiki/trip/trip-plan.md"]).toBe("Piano di viaggio con Roma e cv");
+    expect(titles["raw/2026-11-17-mempalace-export--cv-notes.md"]).toBe("Mempalace export / cv notes");
+    expect((await pageInfo(kb, "wiki/trip/trip-plan.md"))?.title).toBe("Piano di viaggio con Roma e cv");
+  });
+
   it("write keeps the ok field when the new text leaves it out", async () => {
     await put("wiki/trip/trip.md", '---\ntype: topic\ntags: []\nsources: []\ncreated: 2026-01-01\nupdated: 2026-01-01\nok: ["orphan"]\n---\nold\n');
     await write(new Kb(root), { path: "wiki/trip/trip.md", content: "---\ntype: topic\ntags: []\n---\nnew\n" }, EN);
