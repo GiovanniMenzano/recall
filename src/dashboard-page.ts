@@ -17,14 +17,14 @@ export const PAGE = `<!doctype html>
     --bg:#ffffff; --side:#f5f6f5; --hover:#eceeed; --line:#e2e4e3; --ink:#1f2321; --soft:#646a67;
     --field:#ffffff; --field-line:#cfd3d1; --accent:#2b6e5f; --accent-ink:#ffffff; --accent-soft:#e3efeb;
     --bad:#b3261e; --bad-soft:#fbeae8; --code:#f2f3f2; --shadow:0 6px 24px rgba(20,30,25,.16);
-    --edge:rgba(31,35,33,.16); --k-memory:#2b6e5f; --k-wiki:#4f6d8f; --k-journal:#a0701c; --k-raw:#8a8f8c; --k-other:#8a8f8c;
+    --edge:rgba(31,35,33,.28); --edge-dim:rgba(31,35,33,.08); --k-memory:#2b6e5f; --k-wiki:#5b82b5; --k-journal:#a0701c; --k-raw:#8a8f8c; --k-other:#8a8f8c;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg:#1e1f1f; --side:#262827; --hover:#313433; --line:#363938; --ink:#e3e5e4; --soft:#9da3a0;
       --field:#2b2d2c; --field-line:#444847; --accent:#6cc0a9; --accent-ink:#0f2621; --accent-soft:#23332e;
       --bad:#f08b80; --bad-soft:#3a2523; --code:#2a2c2b; --shadow:0 6px 24px rgba(0,0,0,.5);
-      --edge:rgba(227,229,228,.16); --k-memory:#6cc0a9; --k-wiki:#8fb0d6; --k-journal:#d9a957; --k-raw:#8d9390; --k-other:#8d9390;
+      --edge:rgba(227,229,228,.28); --edge-dim:rgba(227,229,228,.08); --k-memory:#6cc0a9; --k-wiki:#8fb0d6; --k-journal:#d9a957; --k-raw:#8d9390; --k-other:#8d9390;
     }
   }
   * { box-sizing:border-box; }
@@ -43,7 +43,7 @@ export const PAGE = `<!doctype html>
   main { flex:1; min-width:0; padding:36px 48px 64px; }
   .page { max-width:760px; }
   h1 { font-size:22px; font-weight:650; margin:0 0 6px; }
-  .lead { color:var(--soft); margin:0 0 20px; max-width:62ch; }
+  .lead { color:var(--soft); margin:0 0 20px; max-width:62ch; text-wrap:pretty; }
   h2 { font-size:15px; font-weight:650; margin:32px 0 0; padding-bottom:8px; border-bottom:1px solid var(--line); }
   .item { display:flex; align-items:center; gap:24px; padding:16px 0; border-bottom:1px solid var(--line); }
   .item .info { flex:1; min-width:0; }
@@ -63,6 +63,7 @@ export const PAGE = `<!doctype html>
   button.btn:disabled { opacity:.55; cursor:default; filter:none; }
   input[type=text], select { font:inherit; font-size:14px; color:var(--ink); background:var(--field); border:1px solid var(--field-line); border-radius:6px; padding:6px 10px; }
   input[type=text] { width:100%; }
+  ::placeholder { color:var(--soft); opacity:1; }
   select { padding-right:28px; }
   .switch { position:relative; width:40px; height:22px; flex:none; border-radius:11px; border:0; padding:0; background:var(--field-line); cursor:pointer; transition:background .18s ease-out; }
   .switch::after { content:""; position:absolute; left:3px; top:3px; width:16px; height:16px; border-radius:50%; background:#fff; box-shadow:0 1px 2px rgba(0,0,0,.25); transition:transform .18s ease-out; }
@@ -121,6 +122,7 @@ export const PAGE = `<!doctype html>
   .modes button { font:inherit; font-size:13px; border:0; background:none; color:var(--ink); padding:5px 12px; cursor:pointer; }
   .modes button + button { border-left:1px solid var(--field-line); }
   .modes button[aria-pressed=true] { background:var(--accent-soft); font-weight:600; }
+  .fit { position:absolute; right:14px; bottom:14px; font-size:13px; padding:5px 12px; }
   .list { position:absolute; inset:44px 0 56px; overflow:auto; padding:0 14px; }
   .list button { display:flex; gap:8px; align-items:center; width:100%; text-align:left; font:inherit; font-size:14px; color:var(--ink); background:none; border:0; border-bottom:1px solid var(--line); padding:7px 4px; cursor:pointer; }
   .list button:hover { background:var(--hover); }
@@ -152,7 +154,8 @@ export const PAGE = `<!doctype html>
     .stage { flex:none; height:62vh; }
     .col.right { order:2; border:0; border-top:1px solid var(--line); overflow:visible; }
     .col.left { order:3; border:0; border-top:1px solid var(--line); overflow:visible; }
-    .legend { display:none; }
+    .legend { left:14px; right:auto; top:32px; }
+    .fit { top:8px; bottom:auto; }
   }
   @media (max-width: 720px) {
     .shell { flex-direction:column; }
@@ -186,6 +189,7 @@ export const PAGE = `<!doctype html>
       <div class="caption" id="caption"></div>
       <div class="legend" id="legend"></div>
       <div class="modes" id="modes"></div>
+      <button type="button" class="btn fit hidden" id="fit"></button>
     </div>
     <div class="col right" id="right"></div>
   </div>
@@ -273,7 +277,8 @@ var T = {
     notLinked: function (n) { return n + ", not connected"; },
     graphLabel: "Graph of the memory pages. Arrow keys move along the links, Enter opens the page.",
     modes: { overview: "Overview", nearby: "Nearby pages", list: "List" },
-    showing: { all: function (n) { return "All pages, " + n; }, near: function (name) { return "Pages near " + name; } },
+    showing: { all: function (n) { return "All pages, " + n; }, near: function (name) { return "Pages near " + name; }, sel: function (name, n) { return n ? name + " and " + (n === 1 ? "1 linked page" : n + " linked pages") : name + ", no links"; }, out: function (name) { return name + " is not in the graph"; } },
+    fit: "Fit view",
     kinds: { memory: "Memory", wiki: "Topics", journal: "Journal", raw: "Sources", other: "Other" },
     kindOf: { memory: "Memory", wiki: "Topic", journal: "Journal", raw: "Source", other: "Page" },
     announce: function (name, n) { return name + ", " + (n === 1 ? "1 link" : n + " links"); },
@@ -375,7 +380,8 @@ var T = {
     notLinked: function (n) { return n + ", non collegata"; },
     graphLabel: "Grafo delle pagine della memoria. Le frecce seguono i collegamenti, Invio apre la pagina.",
     modes: { overview: "Panoramica", nearby: "Pagine vicine", list: "Elenco" },
-    showing: { all: function (n) { return "Tutte le pagine, " + n; }, near: function (name) { return "Pagine vicine a " + name; } },
+    showing: { all: function (n) { return "Tutte le pagine, " + n; }, near: function (name) { return "Pagine vicine a " + name; }, sel: function (name, n) { return n ? name + " e " + (n === 1 ? "1 pagina collegata" : n + " pagine collegate") : name + ", nessun collegamento"; }, out: function (name) { return name + " non è nel grafo"; } },
+    fit: "Adatta la vista",
     kinds: { memory: "Memoria", wiki: "Argomenti", journal: "Diario", raw: "Fonti", other: "Altro" },
     kindOf: { memory: "Memoria", wiki: "Argomento", journal: "Diario", raw: "Fonte", other: "Pagina" },
     announce: function (name, n) { return name + ", " + (n === 1 ? "1 collegamento" : n + " collegamenti"); },
@@ -716,7 +722,9 @@ var rightView = "activity";
 var opener = null;     // what had focus before the panel opened
 var nodes = {};        // id to the node object force-graph moves around
 
-function css(v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
+// Colors are read once per frame: the graph asks for them for every point
+var colors = {};
+function css(v) { return colors[v] || (colors[v] = getComputedStyle(document.documentElement).getPropertyValue(v).trim()); }
 function nameOf(id) { return nodes[id] ? nodes[id].name : id.split("/").pop().replace(/[.]md$/, ""); }
 function localDay(offset) {
   var d = new Date(Date.now() - offset * 86400000);
@@ -873,11 +881,11 @@ function showPanel(id, focus) {
 function select(id) {
   if (id && !sel) opener = document.activeElement;
   sel = id;
-  if (id) { cursor = id; showPanel(id, true); if (mode === "nearby") renderGraph(); else focusGraph(id); }
+  if (id) { cursor = id; showPanel(id, true); if (mode === "nearby") renderGraph(); else { caption(); redraw(); fit(id); } }
   else {
     rightView = "activity";
     renderRight();
-    if (mode === "nearby") renderGraph(); else redraw();
+    if (mode === "nearby") renderGraph(); else { caption(); redraw(); }
     if (opener && document.contains(opener)) opener.focus();
     opener = null;
   }
@@ -888,7 +896,7 @@ function renderModes() {
   var m = document.getElementById("modes");
   m.textContent = "";
   ["overview", "nearby", "list"].forEach(function (k) {
-    m.appendChild(el("button", { type: "button", text: L.modes[k], "aria-pressed": mode === k ? "true" : "false", on: { click: function () { mode = k; renderModes(); renderGraph(); } } }));
+    m.appendChild(el("button", { type: "button", text: L.modes[k], "aria-pressed": mode === k ? "true" : "false", on: { click: function () { if (k === mode) return fit(null); mode = k; renderModes(); renderGraph(); } } }));
   });
   var lg = document.getElementById("legend");
   lg.textContent = "";
@@ -898,9 +906,10 @@ function renderModes() {
 }
 
 // Which pages the current mode shows
+function centre() { return sel || cursor || O.last || (O.nodes[0] && O.nodes[0].id); }
 function visible() {
   if (mode !== "nearby") return O.nodes;
-  var center = sel || cursor || O.last || (O.nodes[0] && O.nodes[0].id);
+  var center = centre();
   var keep = {};
   keep[center] = true;
   O.edges.forEach(function (e) { if (e[0] === center) keep[e[1]] = true; if (e[1] === center) keep[e[0]] = true; });
@@ -921,6 +930,8 @@ function renderGraph() {
   var list = document.getElementById("list");
   var empty = document.getElementById("empty");
   var cap = document.getElementById("caption");
+  var fitBtn = document.getElementById("fit");
+  fitBtn.className = "btn fit hidden";
   empty.className = "empty hidden";
   if (O.nodes.length < 3) {
     graph.className = "hidden"; list.className = "list hidden";
@@ -932,7 +943,9 @@ function renderGraph() {
     return;
   }
   var shown = visible();
-  cap.textContent = mode === "nearby" ? L.showing.near(nameOf(sel || cursor || O.last || shown[0].id)) : L.showing.all(O.nodes.length);
+  inGraph = {};
+  if (mode !== "list") shown.forEach(function (n) { inGraph[n.id] = true; });
+  caption();
   if (mode === "list") {
     graph.className = "hidden";
     list.className = "list";
@@ -941,6 +954,8 @@ function renderGraph() {
   }
   list.className = "list hidden";
   graph.className = "";
+  fitBtn.className = "btn fit";
+  fitBtn.textContent = L.fit;
   var ids = {};
   shown.forEach(function (n) { ids[n.id] = true; });
   // Reuse the node objects force-graph already placed, so nothing jumps when the data reloads
@@ -956,13 +971,59 @@ function renderGraph() {
   if (lastShape === null || shape.split("|")[0] !== lastShape.split("|")[0] || mode === "nearby") fitSoon = true;
   lastShape = shape;
   G.width(graph.clientWidth).height(graph.clientHeight).graphData(data);
+  // Warmup has placed the points already: fit now, and once more when they settle
+  if (fitSoon) setTimeout(function () { fit(null); }, 30);
 }
 
 var fitSoon = false;
 var lastShape = null;
-// Size on screen stays about the same at any zoom: a bit bigger zoomed in, never balloons
-// What the graph highlights: the page under the mouse, the open page, or the keyboard's page while the graph has focus
-function lit() { return hover || sel || (document.activeElement === document.getElementById("stage") ? cursor : null); }
+var inGraph = {};      // ids the graph shows right now
+var keyNav = false;    // the last input came from the keyboard, not the mouse
+
+function caption() {
+  var s = mode === "overview" ? sel : null;
+  document.getElementById("caption").textContent = mode === "nearby" ? L.showing.near(nameOf(centre()))
+    : s ? (inGraph[s] ? L.showing.sel(nameOf(s), neighbours(s).length) : L.showing.out(nameOf(s)))
+    : L.showing.all(O.nodes.length);
+}
+
+// What the graph highlights: the page under the mouse, the open page, or the keyboard's page while the graph
+// has keyboard focus. A page the graph does not show (index, log) dims nothing
+function lit() {
+  var f = hover || sel || (keyNav && document.activeElement === document.getElementById("stage") ? cursor : null);
+  return f && inGraph[f] ? f : null;
+}
+
+// Fits the whole graph, or an open page with its neighbours
+function fit(id) {
+  if (!G || mode === "list") return;
+  var ms = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 400;
+  var near = id && inGraph[id] ? neighbours(id).concat([id]) : null;
+  if (!near) G.zoomToFit(ms, 90);
+  else if (near.length > 1) G.zoomToFit(ms, 90, function (n) { return near.indexOf(n.id) >= 0; });
+  else if (nodes[id] && nodes[id].x !== undefined) G.centerAt(nodes[id].x, nodes[id].y, ms);
+}
+
+// Labels go on top of every point, most linked first, and only where they do not cover another label
+function drawLabels(ctx, scale) {
+  var f = lit(), near = f ? neighbours(f).concat([f]) : null, w = G.width(), boxes = [], bg = css("--bg"), ink = css("--ink");
+  var list = G.graphData().nodes.filter(function (n) { return n.x !== undefined && (!near || near.indexOf(n.id) >= 0); });
+  list.sort(function (a, b) { return (b.id === f) - (a.id === f) || (b.links || 0) - (a.links || 0); });
+  ctx.textBaseline = "middle";
+  ctx.lineJoin = "round";
+  list.forEach(function (n) {
+    var full = n.id === f, text = full || n.name.length <= 18 ? n.name : n.name.slice(0, 17) + "\u2026";
+    ctx.font = (full ? "600 " : "") + 12 / scale + "px system-ui, sans-serif";
+    var tw = ctx.measureText(text).width, r = radius(n, scale), gap = 6 / scale, h = 15 / scale, x = n.x + r + gap;
+    // Near the right edge the label goes left of its point, so the column does not cut it
+    if (G.graph2ScreenCoords(x + tw, n.y).x > w - 8) x = n.x - r - gap - tw;
+    var b = [x - 3 / scale, n.y - h / 2, x + tw + 3 / scale, n.y + h / 2];
+    if (!full && boxes.some(function (o) { return b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]; })) return;
+    boxes.push(b);
+    ctx.strokeStyle = bg; ctx.lineWidth = 3 / scale; ctx.strokeText(text, x, n.y);
+    ctx.fillStyle = ink; ctx.fillText(text, x, n.y);
+  });
+}
 
 function radius(n, scale) { return (4 + Math.sqrt(n.links || 0) * 2.4) * Math.max(0.6, Math.min(scale, 1.4)) / scale; }
 
@@ -971,43 +1032,43 @@ function makeGraph(box) {
   G = ForceGraph()(box)
     .nodeId("id")
     .nodeLabel(null)
-    .linkColor(function (l) { var f = lit(); return f && (l.source.id === f || l.target.id === f) ? css("--accent") : css("--edge"); })
+    .linkColor(function (l) { var f = lit(); return !f ? css("--edge") : l.source.id === f || l.target.id === f ? css("--accent") : css("--edge-dim"); })
     .linkWidth(function (l) { var f = lit(); return f && (l.source.id === f || l.target.id === f) ? 1.6 : 1; })
     .nodeCanvasObject(function (n, ctx, scale) {
       var f = lit(), near = f ? neighbours(f).concat([f]) : null, dim = near && near.indexOf(n.id) < 0, r = radius(n, scale);
-      ctx.globalAlpha = dim ? 0.25 : 1;
+      ctx.globalAlpha = dim ? 0.35 : 1;
       ctx.fillStyle = css("--k-" + n.kind);
       ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, 2 * Math.PI); ctx.fill();
       if (n.id === sel || (n.id === cursor && n.id === f)) {
         ctx.strokeStyle = css("--ink"); ctx.lineWidth = 2 / scale;
         ctx.beginPath(); ctx.arc(n.x, n.y, r + 3 / scale, 0, 2 * Math.PI); ctx.stroke();
       }
-      // Labels only where they help: big pages, the focused neighbourhood, or zoomed in
-      if (!dim && (n.links >= 4 || scale > 1.8 || (near && near.indexOf(n.id) >= 0))) {
-        ctx.fillStyle = css("--ink");
-        ctx.font = (n.id === f ? "600 " : "") + 12 / scale + "px system-ui, sans-serif";
-        ctx.textBaseline = "middle";
-        ctx.fillText(n.name, n.x + r + 4 / scale, n.y);
-      }
       ctx.globalAlpha = 1;
     })
+    .onRenderFramePre(function () { colors = {}; })
+    .onRenderFramePost(drawLabels)
     .nodePointerAreaPaint(function (n, color, ctx, scale) { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(n.x, n.y, radius(n, scale) + 4 / scale, 0, 2 * Math.PI); ctx.fill(); })
-    .onNodeHover(function (n) { hover = n ? n.id : null; box.style.cursor = n ? "pointer" : null; })
+    .onNodeHover(function (n) { hover = n ? n.id : null; box.style.cursor = n ? "pointer" : null; redraw(); })
     .onNodeClick(function (n) { select(n.id); })
     .onBackgroundClick(function () { if (sel) select(null); })
+    .warmupTicks(80)
     .cooldownTime(4000)
     .maxZoom(4)
-    .onEngineStop(function () { if (fitSoon) { fitSoon = false; G.zoomToFit(still ? 0 : 400, 80); } });
+    .onEngineStop(function () { if (fitSoon) { fitSoon = false; fit(null); } });
   // Pages with no links would drift to the edges: a pull to the middle keeps them in view, stronger
   // for them than for linked pages, which their links already hold
   var pulled = [];
   function gravity(alpha) { pulled.forEach(function (n) { var k = (n.links ? 0.02 : 0.08) * alpha; n.vx -= n.x * k; n.vy -= n.y * k; }); }
   gravity.initialize = function (list) { pulled = list; };
   G.d3Force("gravity", gravity);
-  G.d3Force("charge").strength(-90);
+  // Unlinked pages push each other less, so they gather near the rest instead of a wide ring
+  G.d3Force("charge").strength(function (n) { return n.links ? -90 : -30; });
   if (still) G.warmupTicks(200).cooldownTicks(0);
   new ResizeObserver(function () { if (G && box.clientWidth) G.width(box.clientWidth).height(box.clientHeight); }).observe(box);
-  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", redraw);
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", function () { colors = {}; redraw(); });
+  box.addEventListener("pointerleave", function () { if (hover) { hover = null; redraw(); } });
+  // Double click on empty space fits the view
+  box.addEventListener("dblclick", function () { if (!hover) fit(null); });
 }
 
 // force-graph repaints on its own while things move; after a state change it needs a nudge
@@ -1038,6 +1099,7 @@ function renderList() {
 // Arrow keys walk along the links: the neighbour closest to the arrow's direction
 document.getElementById("stage").addEventListener("keydown", function (e) {
   if (!O || mode === "list" || e.target.id !== "stage") return;
+  keyNav = true;
   var dirs = { ArrowRight: 0, ArrowDown: 90, ArrowLeft: 180, ArrowUp: -90 };
   if (e.key in dirs) {
     e.preventDefault();
@@ -1058,6 +1120,8 @@ document.getElementById("stage").addEventListener("keydown", function (e) {
 });
 document.addEventListener("keydown", function (e) { if (e.key === "Escape" && sel) select(null); });
 document.getElementById("stage").addEventListener("focus", redraw);
+document.addEventListener("pointerdown", function () { keyNav = false; }, true);
+document.getElementById("fit").addEventListener("click", function () { fit(null); });
 document.getElementById("stage").addEventListener("blur", redraw);
 
 // Search: names that match, Enter or a click picks one
