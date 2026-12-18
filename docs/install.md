@@ -74,7 +74,8 @@ To remove it: Settings, Extensions, Recall, Uninstall. Your memory folder stays 
 
 ## Updating
 
-- Download the new file and open it: it replaces the installed copy. Close your AI apps first on Windows if it says the file is in use.
+- The single-file Recall updates itself from the dashboard. It checks once a day, and you choose in Settings, Updates: automatic, notify only, or off. "Check for updates" at the top of the dashboard checks right away. After an update, reopen your AI apps to use the new version.
+- You can still download the new file and open it: it replaces the installed copy. An older file never replaces a newer installed one: Recall opens the installed one instead.
 - Claude Desktop: download [recall.mcpb](https://github.com/GiovanniMenzano/recall/releases/latest/download/recall.mcpb) again and double-click it.
 
 ## For developers

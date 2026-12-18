@@ -1,8 +1,10 @@
 name: Release
 
 # Pushing a tag like v0.6.0 creates the GitHub release and attaches what people download:
-# recall.mcpb for Claude Desktop and the single-file Recall for each system. Every file also gets a
-# fixed name, so .../releases/latest/download/<name> always gives the newest one
+# recall.mcpb for Claude Desktop and the single-file Recall for each system, each with a .sha256 file
+# the dashboard checks before it installs an update. Every file also gets a fixed name, so
+# .../releases/latest/download/<name> always gives the newest one. The release stays a draft until
+# every file is attached: otherwise the dashboards could find a new version with nothing to install
 on:
   push:
     tags: ["v*"]
@@ -18,7 +20,7 @@ jobs:
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "Recall ${GITHUB_REF_NAME#v}" --generate-notes
+        run: gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "Recall ${GITHUB_REF_NAME#v}" --generate-notes --draft
 
   mcpb:
     needs: release
@@ -63,13 +65,27 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build:exe
-      - name: Check that it starts
+      # The dashboards check the new file says the release's version: a tag that does not match
+      # VERSION in src/server.ts would make every update fail as a damaged file
+      - name: Check that it starts and says the tag's version
         shell: bash
-        run: build/exe/${{ matrix.file }} --version
+        run: test "$(build/exe/${{ matrix.file }} --version)" = "${GITHUB_REF_NAME#v}"
       - name: Attach the executable
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp "build/exe/${{ matrix.file }}" "build/exe/${{ matrix.name }}"
-          gh release upload "$GITHUB_REF_NAME" "build/exe/${{ matrix.name }}" --clobber
+          # Node gives the same hash on all three systems, without depending on sha256sum or shasum
+          node -e "const c=require('crypto'),f=require('fs');f.writeFileSync(process.argv[1]+'.sha256',c.createHash('sha256').update(f.readFileSync(process.argv[1])).digest('hex')+'\n')" "build/exe/${{ matrix.name }}"
+          gh release upload "$GITHUB_REF_NAME" "build/exe/${{ matrix.name }}" "build/exe/${{ matrix.name }}.sha256" --clobber
+
+  publish:
+    needs: [mcpb, exe]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$GITHUB_REF_NAME" --draft=false

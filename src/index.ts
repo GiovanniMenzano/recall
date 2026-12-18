@@ -10,7 +10,7 @@ import { ensureBaseFiles, initIfEmpty } from "./templates.js";
 import { setup } from "./setup.js";
 import { DEFAULT_FOLDER, DEFAULT_PORT, loadSettings, settingsFile } from "./settings.js";
 import { HOST, startHttp } from "./http.js";
-import { isSea, openDashboard, selfInstall } from "./install.js";
+import { installedExe, installedIsNewer, isSea, openDashboard, runAndWait, selfInstall } from "./install.js";
 import { selfLaunch } from "./setup.js";
 
 const USAGE = `Usage:
@@ -73,8 +73,10 @@ async function main() {
   // A person started Recall, not an app: there is a terminal on both ends instead of pipes
   const byPerson = command === undefined && process.stdin.isTTY && process.stdout.isTTY;
   if (command === "dashboard" || byPerson) {
+    // A newer Recall is already installed: open that one, in this same window
+    if (isSea() && (await installedIsNewer())) return runAndWait(installedExe(), process.argv.slice(2));
     const launch = isSea() ? { command: await selfInstall(), args: [] } : selfLaunch();
-    await openDashboard(launch, !process.argv.includes("--no-browser"));
+    await openDashboard(launch, !process.argv.includes("--no-browser"), process.argv.includes("--resume"));
     return;
   }
 

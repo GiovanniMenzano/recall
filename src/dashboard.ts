@@ -15,11 +15,12 @@ import { LANGS, Lang, parseLang, systemLang } from "./labels.js";
 // Each language named in itself, so a person finds their own in the list
 const NATIVE: Record<Lang, string> = { en: "English", it: "Italiano" };
 import { FolderState, inspectFolder, moveMemory } from "./relocate.js";
-import { DEFAULT_FOLDER, loadSettings, saveSettings } from "./settings.js";
+import { DEFAULT_FOLDER, Settings, UPDATE_MODES, UpdateMode, loadSettings, saveSettings } from "./settings.js";
 import { quote } from "./setup.js";
 import { initIfEmpty } from "./templates.js";
 import { VERSION } from "./server.js";
 import { PAGE } from "./dashboard-page.js";
+import type { Updater } from "./update.js";
 
 export interface Dashboard {
   token: string;
@@ -35,6 +36,19 @@ export interface Dashboard {
   open?: (file: string) => void;
   // Address of the MCP endpoint on this same server, shown to the user
   mcpUrl: string;
+  // Only the dashboard started by a person has one: tests and --http do not
+  updater?: Updater;
+}
+
+// Operations that change files or apps; a restart for an update waits for them to end
+const running = new Set<Promise<unknown>>();
+function track<T>(p: Promise<T>): Promise<T> {
+  running.add(p);
+  void p.finally(() => running.delete(p)).catch(() => undefined);
+  return p;
+}
+export async function idle(): Promise<void> {
+  while (running.size) await Promise.allSettled([...running]);
 }
 
 function json(res: http.ServerResponse, status: number, body: unknown) {
@@ -79,6 +93,7 @@ async function state(d: Dashboard) {
     apps,
     claude,
     graphStart: s.graphStart ?? "all",
+    updates: s.updates ?? "auto",
     settingsFile: d.settingsFile,
     mcpUrl: d.mcpUrl,
     claudeCode: `claude mcp add -s user recall -- ${[d.launch.command, ...d.launch.args].map(quote).join(" ")}`,
@@ -231,7 +246,7 @@ export async function handleDashboard(req: http.IncomingMessage, res: http.Serve
     if (req.method === "GET" && url.pathname === "/api/folder") return json(res, 200, { folder: await inspectFolder(path.resolve(url.searchParams.get("path") ?? "")) }), true;
     if (req.method === "POST" && url.pathname === "/api/memory") {
       const b = await body(req);
-      return json(res, 200, await changeMemory(d, b.kb, b.lang, b.mode)), true;
+      return json(res, 200, await track(changeMemory(d, b.kb, b.lang, b.mode))), true;
     }
     if (req.method === "POST" && url.pathname === "/api/open") return json(res, 200, await openFolder(d)), true;
     if (req.method === "GET" && url.pathname === "/api/overview") {
@@ -251,17 +266,35 @@ export async function handleDashboard(req: http.IncomingMessage, res: http.Serve
     if (req.method === "POST" && url.pathname === "/api/open-page") return json(res, 200, await openPage(d, (await body(req)).path)), true;
     if (req.method === "POST" && url.pathname === "/api/dismiss") {
       const b = await body(req);
-      return json(res, 200, await dismiss(d, b.path, b.ok)), true;
+      return json(res, 200, await track(dismiss(d, b.path, b.ok))), true;
     }
     if (req.method === "POST" && url.pathname === "/api/settings") {
-      const g = (await body(req)).graphStart;
-      if (g !== "all" && g !== "last") throw new Error("graphStart must be all or last.");
-      return json(res, 200, await saveSettings({ graphStart: g }, d.settingsFile)), true;
+      const b = await body(req);
+      const patch: Settings = {};
+      if (b.graphStart !== undefined) {
+        if (b.graphStart !== "all" && b.graphStart !== "last") throw new Error("graphStart must be all or last.");
+        patch.graphStart = b.graphStart;
+      }
+      if (b.updates !== undefined) {
+        if (!UPDATE_MODES.includes(b.updates as UpdateMode)) throw new Error("updates must be auto, notify or off.");
+        patch.updates = b.updates as UpdateMode;
+      }
+      if (!Object.keys(patch).length) throw new Error("Nothing to save.");
+      return json(res, 200, await saveSettings(patch, d.settingsFile)), true;
     }
-    if (req.method === "POST" && url.pathname === "/api/claude-desktop") return json(res, 200, await installDesktop(d)), true;
+    if (req.method === "POST" && url.pathname === "/api/claude-desktop") return json(res, 200, await track(installDesktop(d))), true;
     if (req.method === "POST" && url.pathname === "/api/apps") {
       const b = await body(req);
-      return json(res, 200, await setApps(d, b.id, b.connect)), true;
+      return json(res, 200, await track(setApps(d, b.id, b.connect))), true;
+    }
+    if (url.pathname.startsWith("/api/update")) {
+      const u = d.updater;
+      if (!u) return json(res, 404, { error: "Updates are not available here." }), true;
+      if (req.method === "GET" && url.pathname === "/api/update") return u.seen(), json(res, 200, u.state()), true;
+      if (req.method === "POST" && url.pathname === "/api/update/check") return json(res, 200, await u.check()), true;
+      if (req.method === "POST" && url.pathname === "/api/update/apply") return json(res, 200, await u.apply({ wait: !!(await body(req)).wait })), true;
+      if (req.method === "POST" && url.pathname === "/api/update/restart") return await u.restartNow(), json(res, 200, u.state()), true;
+      if (req.method === "POST" && url.pathname === "/api/update/later") return u.later(), json(res, 200, u.state()), true;
     }
     json(res, 404, { error: "Unknown request" });
   } catch (e) {

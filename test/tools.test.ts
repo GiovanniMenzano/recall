@@ -432,7 +432,8 @@ describe("setup", () => {
     expect(await loadSettings(file)).toEqual({});
     await saveSettings({ kb: "/a", lang: "en" }, file);
     expect(await saveSettings({ kb: "/b", port: 9000 }, file)).toEqual({ kb: "/b", lang: "en", port: 9000 });
-    await put("cfg/settings.json", JSON.stringify({ kb: "", lang: "xx", port: 99999 }));
+    expect((await saveSettings({ updates: "off" }, file)).updates).toBe("off");
+    await put("cfg/settings.json", JSON.stringify({ kb: "", lang: "xx", port: 99999, updates: 3 }));
     expect(await loadSettings(file)).toEqual({});
     await put("cfg/settings.json", "{ broken");
     await expect(loadSettings(file)).rejects.toThrow(/not valid JSON/);
@@ -838,6 +839,19 @@ describe("dashboard api", () => {
     expect((await (await call("/api/state")).json()).graphStart).toBe("last");
     expect((await post("/api/settings", { graphStart: "x" })).status).toBe(400);
   });
+
+  it("update routes need an updater and the token", async () => {
+    expect((await call("/api/update")).status).toBe(404);
+    expect((await call("/api/update", {}, "wrong")).status).toBe(401);
+  });
+
+  it("settings saves the update choice and refuses others", async () => {
+    expect((await post("/api/settings", { updates: "notify" })).status).toBe(200);
+    expect((await loadSettings(settingsFile)).updates).toBe("notify");
+    expect((await post("/api/settings", { updates: "sometimes" })).status).toBe(400);
+    expect((await post("/api/settings", {})).status).toBe(400);
+    expect((await post("/api/settings", { graphStart: "last" })).status).toBe(200);
+  });
 });
 
 describe("dashboard page", () => {
@@ -852,7 +866,7 @@ describe("dashboard page", () => {
   });
 
   it("page has every label in both languages", () => {
-    for (const id of ["pages", "decisions", "ideas", "todo", "overview", "nearby", "list", "graphStart"]) {
+    for (const id of ["pages", "decisions", "ideas", "todo", "overview", "nearby", "list", "graphStart", "checkUpdates", "updTitle", "ready", "later", "restart", "updDone", "noRestart"]) {
       expect(PAGE.match(new RegExp(`\\b${id}: `, "g"))?.length ?? 0, id).toBeGreaterThanOrEqual(2);
     }
   });

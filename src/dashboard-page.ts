@@ -95,6 +95,11 @@ export const PAGE = `<!doctype html>
   .results [role=option]:hover, .results .on { background:var(--hover); }
   .results p { color:var(--soft); cursor:default; }
   #dash > header .btn { margin-left:auto; }
+  #dash > header .ver { color:var(--soft); font-size:13px; margin-left:-8px; white-space:nowrap; }
+  #dash > header .upd { font-size:13px; white-space:nowrap; }
+  #dash > header .upd:disabled { color:var(--soft); cursor:default; }
+  #updbar { position:fixed; top:8px; left:50%; transform:translateX(-50%); z-index:30; display:flex; align-items:center; gap:12px; max-width:calc(100% - 32px); padding:8px 8px 8px 16px; border-radius:8px; background:var(--ink); color:var(--bg); box-shadow:var(--shadow); font-size:14px; }
+  #updbar.bad { background:var(--bad); color:#fff; padding-right:16px; }
   .cols { flex:1; display:grid; grid-template-columns:236px minmax(0,1fr) 300px; min-height:0; }
   .col { background:var(--side); padding:16px 14px; overflow:auto; font-size:14px; }
   .col.left { border-right:1px solid var(--line); }
@@ -188,6 +193,10 @@ export const PAGE = `<!doctype html>
     .item:has(.switch) { flex-wrap:nowrap; }
     .item:has(.switch) .ctl { width:auto; }
     #toast { left:16px; right:16px; bottom:16px; max-width:none; }
+    /* The search gets its own row; the version and "What's new" stay in the settings */
+    #dash > header { flex-wrap:wrap; height:auto; padding:8px 16px; row-gap:8px; }
+    #dash > header .search { order:3; flex:1 1 100%; }
+    #dash > header .ver, #dash > header #news { display:none !important; }
   }
   @media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
 </style>
@@ -196,6 +205,9 @@ export const PAGE = `<!doctype html>
 <div id="dash" class="hidden">
   <header>
     <b>Recall</b>
+    <span class="ver" id="ver"></span>
+    <button type="button" class="linkish upd hidden" id="update"></button>
+    <a class="linkish upd hidden" id="news" target="_blank" rel="noopener"></a>
     <div class="search"><input type="text" id="search" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="results"><div class="results hidden" id="results" role="listbox"></div></div>
     <button type="button" class="btn" id="to-settings"></button>
   </header>
@@ -222,6 +234,7 @@ export const PAGE = `<!doctype html>
   <main><div class="page" id="app"></div></main>
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
+<div id="updbar" class="hidden"></div>
 <script>${FORCE_GRAPH.replace(/<\/script/gi, "<\\/script")}</script>
 <script>
 "use strict";
@@ -341,7 +354,29 @@ var T = {
     graphStart: "Open the graph on",
     graphStartDesc: "What the graph shows when you open the dashboard.",
     startAll: "Overview", startLast: "Last changed page",
-    saved: "Saved."
+    saved: "Saved.",
+    checkUpdates: "Check for updates",
+    updTitle: "Updates",
+    updHelp: "Recall checks once a day if a new version is out.",
+    updModes: { auto: "Automatic", notify: "Notify only", off: "Off" },
+    updLatest: "You have the latest version.",
+    updOut: function (v) { return "Recall " + v + " is out."; },
+    updNews: "What's new",
+    updApply: "Update now",
+    applyTo: function (v) { return "Update to " + v; },
+    ready: function (v, n) { return "Recall " + v + " is ready." + (n ? " Restarting in " + n + " seconds" : ""); },
+    later: "Not now",
+    restart: "Restart now",
+    restartTo: function (v) { return "Restart to use " + v; },
+    updDone: function (v) { return "Updated to " + v + ". Reopen your AI apps to use it."; },
+    noRestart: "Recall did not restart. Close its window and open Recall again.",
+    updDownloading: function (v) { return "Downloading " + v + "..."; },
+    updVerifying: "Checking the file...",
+    updRestarting: "Restarting...",
+    updFailed: function (v) { return "Could not install the update, so Recall " + v + " stays."; },
+    updBroken: "The downloaded file is damaged, so it was not installed.",
+    updManual: "This copy of Recall updates the way you installed it.",
+    updOffline: "Cannot reach GitHub. Check the connection and try again."
   },
   it: {
     sections: { memory: "Memoria", dash: "Dashboard", apps: "App di IA", claude: "Claude", dev: "Per sviluppatori" },
@@ -458,7 +493,29 @@ var T = {
     graphStart: "Apri il grafo su",
     graphStartDesc: "Cosa mostra il grafo quando apri la dashboard.",
     startAll: "Panoramica", startLast: "Ultima pagina modificata",
-    saved: "Salvato."
+    saved: "Salvato.",
+    checkUpdates: "Cerca aggiornamenti",
+    updTitle: "Aggiornamenti",
+    updHelp: "Recall controlla una volta al giorno se è uscita una nuova versione.",
+    updModes: { auto: "Automatici", notify: "Solo avviso", off: "Spenti" },
+    updLatest: "Hai l'ultima versione.",
+    updOut: function (v) { return "È uscito Recall " + v + "."; },
+    updNews: "Novità",
+    updApply: "Aggiorna ora",
+    applyTo: function (v) { return "Aggiorna alla " + v; },
+    ready: function (v, n) { return "Recall " + v + " è pronto." + (n ? " Riavvio tra " + n + " secondi" : ""); },
+    later: "Non ora",
+    restart: "Riavvia ora",
+    restartTo: function (v) { return "Riavvia per usare la " + v; },
+    updDone: function (v) { return "Aggiornato alla " + v + ". Riapri le tue app di IA per usarla."; },
+    noRestart: "Recall non si è riavviato. Chiudi la sua finestra e riapri Recall.",
+    updDownloading: function (v) { return "Scarico la " + v + "..."; },
+    updVerifying: "Controllo il file...",
+    updRestarting: "Riavvio...",
+    updFailed: function (v) { return "Non sono riuscito a installare l'aggiornamento, quindi resta Recall " + v + "."; },
+    updBroken: "Il file scaricato è danneggiato, quindi non l'ho installato.",
+    updManual: "Questa copia di Recall si aggiorna come l'hai installata.",
+    updOffline: "Non riesco a raggiungere GitHub. Controlla la connessione e riprova."
   }
 };
 
@@ -743,8 +800,184 @@ function dashSettings() {
       .then(function () { S.graphStart = sel.value; toast(L.saved); })
       .catch(function (e) { toast(e.message, true); });
   });
-  return [el("h1", { text: L.sections.dash }), item(L.graphStart, L.graphStartDesc, [sel])];
+  return [el("h1", { text: L.sections.dash }), item(L.graphStart, L.graphStartDesc, [sel])].concat(updSettings());
 }
+
+// ---------- updates ----------
+// The check and the download run in Recall, never in this page: it only asks Recall how it is going
+
+var U = null;          // what /api/update returned; null where this Recall has no updater
+var pollTimer = 0;
+var countTimer = 0;
+var countdown = 0;
+var restartWait = 0;
+var polling = false;
+var lastU = "";
+
+// One request at a time; fast only while something is happening
+function pollUpdate() {
+  clearTimeout(pollTimer);
+  if (polling || restartWait) return;
+  polling = true;
+  api("GET", "/api/update").then(showUpdate).catch(function () {}).then(function () {
+    polling = false;
+    if (restartWait) return;
+    var busyNow = U && U.step !== "idle" && !(U.step === "ready" && U.postponed);
+    pollTimer = setTimeout(pollUpdate, busyNow ? 1000 : 30000);
+  });
+}
+
+function showUpdate(u) {
+  var first = !U;
+  U = u;
+  if (first && u.updatedFrom && !sessionStorage.getItem("recall-updated-" + u.current)) {
+    sessionStorage.setItem("recall-updated-" + u.current, "1");
+    toast(L.updDone(u.current));
+  }
+  // Rebuilding unchanged buttons every second would eat clicks and keyboard focus
+  var key = JSON.stringify(u);
+  if (key === lastU) return;
+  lastU = key;
+  renderUpdTop();
+  renderUpdSettings();
+  renderUpdBar();
+  if (u.step === "restarting") waitRestart();
+}
+
+// A newer version that this copy can install and has not installed yet
+function installable() { return U && U.latest && U.canInstall && U.step === "idle"; }
+
+function renderUpdTop() {
+  if (!S) return;
+  var b = document.getElementById("update");
+  var n = document.getElementById("news");
+  document.getElementById("ver").textContent = L.version(S.version);
+  b.classList.toggle("hidden", !U);
+  // After "Not now" the bar goes away and this button keeps the restart at hand
+  b.textContent = U && U.step === "ready" ? L.restartTo(U.latest) : installable() ? L.applyTo(U.latest) : L.checkUpdates;
+  b.disabled = !!U && U.step !== "idle" && U.step !== "ready";
+  n.textContent = L.updNews;
+  n.classList.toggle("hidden", !(U && U.latest && U.page));
+  if (U && U.page) n.href = U.page;
+}
+
+function checkNow(button) {
+  if (U && U.step === "ready") return restartNow();
+  if (installable()) return applyNow(false);
+  busy(button, true);
+  api("POST", "/api/update/check").then(function (u) {
+    busy(button, false);
+    showUpdate(u);
+    if (!u.latest) return toast(L.updLatest + " (" + u.current + ")");
+    if (!u.canInstall) return toast(L.updOut(u.latest) + " " + L.updManual);
+    // On automatic the button installs at once, with the usual countdown before the restart
+    if ((S.updates || "auto") === "auto") return applyNow(true);
+    toast(L.updOut(u.latest));
+  }).catch(function () { busy(button, false); toast(L.updOffline, true); });
+}
+
+function applyNow(wait) {
+  api("POST", "/api/update/apply", { wait: wait }).then(showUpdate, function (e) {
+    // The connection drops when Recall restarts: that is the good case
+    if (e instanceof TypeError) return waitRestart();
+    toast(U && U.error && U.error.code === "broken" ? L.updBroken : L.updFailed(S.version), true);
+    pollUpdate();
+  });
+  // Show the steps while the download runs
+  setTimeout(pollUpdate, 500);
+}
+
+function restartNow() {
+  clearInterval(countTimer);
+  countTimer = 0;
+  api("POST", "/api/update/restart").then(showUpdate, function (e) {
+    if (e instanceof TypeError) return waitRestart();
+    toast(e.message, true);
+  });
+}
+
+// Built once per countdown: each second only the text changes, so the buttons keep their clicks
+function renderUpdBar() {
+  var bar = document.getElementById("updbar");
+  if (restartWait) return;
+  if (!U || U.step !== "ready" || U.postponed) { bar.className = "hidden"; clearInterval(countTimer); countTimer = 0; return; }
+  if (countTimer) return;
+  countdown = 10;
+  var text = el("span", { text: L.ready(U.latest, countdown) });
+  bar.className = "";
+  bar.textContent = "";
+  bar.appendChild(text);
+  bar.appendChild(btn(L.later, function () {
+    clearInterval(countTimer);
+    countTimer = 0;
+    api("POST", "/api/update/later").then(showUpdate).catch(function (e) { toast(e.message, true); });
+  }));
+  bar.appendChild(btn(L.restart, restartNow, true));
+  document.getElementById("live").textContent = text.textContent;
+  countTimer = setInterval(function () {
+    countdown--;
+    if (countdown <= 0) restartNow(); else text.textContent = L.ready(U.latest, countdown);
+  }, 1000);
+}
+
+// Recall comes back on the same address: reload once it answers with the new version
+function waitRestart() {
+  if (restartWait) return;
+  clearTimeout(pollTimer);
+  clearInterval(countTimer);
+  var bar = document.getElementById("updbar");
+  bar.className = "";
+  bar.textContent = L.updRestarting;
+  var since = Date.now();
+  restartWait = setInterval(function () {
+    if (Date.now() - since > 30000) {
+      clearInterval(restartWait);
+      bar.className = "bad";
+      bar.textContent = L.noRestart;
+      return;
+    }
+    api("GET", "/api/state").then(function (s) {
+      if (s.version !== S.version) { clearInterval(restartWait); location.reload(); }
+    }).catch(function () {});
+  }, 1000);
+}
+
+function updSettings() {
+  var sel = el("select", { "aria-label": L.updTitle }, ["auto", "notify", "off"].map(function (m) {
+    return el("option", { value: m, text: L.updModes[m], selected: (S.updates || "auto") === m });
+  }));
+  sel.addEventListener("change", function () {
+    api("POST", "/api/settings", { updates: sel.value })
+      .then(function () { S.updates = sel.value; toast(L.saved); })
+      .catch(function (e) { toast(e.message, true); });
+  });
+  var box = el("div", { id: "upd-settings" });
+  renderUpdSettings(box);
+  return [item(L.updTitle, L.updHelp, [sel]), box];
+}
+
+function renderUpdSettings(box) {
+  box = box || document.getElementById("upd-settings");
+  if (!box) return;
+  box.textContent = "";
+  if (!U) return;
+  var desc = el("div", { className: "desc" });
+  var say = function (t) { desc.appendChild(document.createTextNode(t)); };
+  if (U.step === "downloading") say(L.updDownloading(U.latest));
+  else if (U.step === "verifying") say(L.updVerifying);
+  else if (U.step === "ready") say(L.ready(U.latest, 0));
+  else if (U.step === "restarting") say(L.updRestarting);
+  else if (U.latest) {
+    say(L.updOut(U.latest) + " ");
+    if (U.page) desc.appendChild(el("a", { className: "linkish", href: U.page, target: "_blank", rel: "noopener", text: L.updNews }));
+    if (!U.canInstall) say(" " + L.updManual);
+  } else say(L.updLatest);
+  if (U.error && U.step === "idle") say(" " + (U.error.code === "broken" ? L.updBroken : L.updFailed(U.current)));
+  var b = U.step === "ready" ? btn(L.restart, restartNow, true) : installable() ? btn(L.updApply, function () { applyNow(false); }, true) : btn(L.checkUpdates, function () { checkNow(b); });
+  b.disabled = U.step !== "idle" && U.step !== "ready";
+  box.appendChild(item(L.version(U.current), desc, [b]));
+}
+
 
 var PAGES = { memory: memoryPage, dash: dashSettings, apps: appsPage, claude: claudePage, dev: devPage };
 
@@ -840,6 +1073,7 @@ function loadOverview() {
 
 function renderDash() {
   document.getElementById("to-settings").textContent = L.toSettings;
+  renderUpdTop();
   document.getElementById("search").placeholder = L.search;
   document.getElementById("search").setAttribute("aria-label", L.search);
   document.getElementById("stage").setAttribute("aria-label", L.graphLabel);
@@ -1399,6 +1633,7 @@ document.getElementById("stage").addEventListener("blur", redraw);
 })();
 
 document.getElementById("to-settings").addEventListener("click", function () { location.hash = "settings"; });
+document.getElementById("update").addEventListener("click", function () { checkNow(this); });
 window.addEventListener("hashchange", function () { if (S) render(); });
 // Back on the window: read the memory again, an AI may have saved something meanwhile
 window.addEventListener("focus", function () {
@@ -1413,6 +1648,7 @@ function load() {
     // Just set up from the welcome: straight into the dashboard
     if (S.configured && !was) O = null;
     render();
+    if (!U && !pollTimer) pollUpdate();
   });
 }
 

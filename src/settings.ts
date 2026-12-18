@@ -13,7 +13,12 @@ export interface Settings {
   port?: number;
   // Where the dashboard graph opens: all pages, or around the last changed one
   graphStart?: "all" | "last";
+  // How the dashboard handles a new version; missing means "auto"
+  updates?: UpdateMode;
 }
+
+export type UpdateMode = "auto" | "notify" | "off";
+export const UPDATE_MODES: UpdateMode[] = ["auto", "notify", "off"];
 
 export const DEFAULT_FOLDER = path.join(os.homedir(), "Documents", "Recall");
 export const DEFAULT_PORT = 7437;
@@ -43,6 +48,7 @@ export async function loadSettings(file = settingsFile()): Promise<Settings> {
   if (LANGS.includes(j.lang as Lang)) s.lang = j.lang as Lang;
   if (Number.isInteger(j.port) && (j.port as number) > 0 && (j.port as number) < 65536) s.port = j.port as number;
   if (j.graphStart === "all" || j.graphStart === "last") s.graphStart = j.graphStart;
+  if (UPDATE_MODES.includes(j.updates as UpdateMode)) s.updates = j.updates as UpdateMode;
   return s;
 }
 
