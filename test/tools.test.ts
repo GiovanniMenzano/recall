@@ -1,5 +1,6 @@
 import { promises as fs } from "node:fs";
 import os from "node:os";
+import http from "node:http";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -17,7 +18,7 @@ import { parseLang } from "../src/labels.js";
 import { loadSettings, saveSettings } from "../src/settings.js";
 import { allowed, startHttp } from "../src/http.js";
 import { findSecrets, secretMatches } from "../src/secrets.js";
-import { overview, pageInfo } from "../src/overview.js";
+import { entries, overview, pageInfo } from "../src/overview.js";
 import { PAGE } from "../src/dashboard-page.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
@@ -637,6 +638,22 @@ describe("overview", () => {
     expect(o.counts.decisions).toBe(4); // two in memory/decisions.md, two here
   });
 
+  it("overview names each topic by its main page", async () => {
+    await put("wiki/trip/trip.md", fm + "# Viaggio\n");
+    await put("wiki/trip/trip-plan.md", fm + "# Piano\n");
+    const t = (await overview(kb, EN)).topics.find((x) => x.name === "trip");
+    expect(t).toEqual({ name: "trip", title: "Viaggio", page: "wiki/trip/trip.md", pages: 2 });
+  });
+
+  it("entries lists one kind by page, newest first, in plain text", async () => {
+    await put("wiki/recall/recall-decisions.md", fm + "# Recall: decisions\n\n- **2026-01-01**: Use **Node**.\n- ~~**2026-01-02**: Old~~ *(superseded on 2026-01-03)*\n- **2026-01-03**: See [[graphify]].\n");
+    const g = await entries(kb, "decision", EN);
+    const r = g.find((x) => x.path === "wiki/recall/recall-decisions.md")!;
+    expect(r.title).toBe("Recall: decisions");
+    expect(r.items).toEqual([{ date: "2026-01-03", text: "See graphify." }, { date: "2026-01-01", text: "Use Node." }]);
+    expect(g.reduce((n, x) => n + x.items.length, 0)).toBe((await overview(kb, EN)).counts.decisions);
+  });
+
   it("overview leaves index and log out of the graph", async () => {
     await put("wiki/graphify/graphify-notes.md", fm + "[[graphify]] [[missing-page]]\n");
     const o = await overview(kb, EN);
@@ -702,8 +719,8 @@ describe("dashboard api", () => {
     settingsFile = path.join(root, "..", `${path.basename(root)}-settings.json`);
     await saveSettings({ kb: root, lang: "en" }, settingsFile);
     server = await startHttp(root, EN, 0, { token: "abc123", settingsFile, launch, apps: [] });
-    const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-    call = (p, init = {}, token = "abc123") => fetch(base + p, { ...init, headers: { "content-type": "application/json", "x-recall-token": token } });
+    // The port is read on each call: some tests restart the server with other options
+    call = (p, init = {}, token = "abc123") => fetch(`http://127.0.0.1:${(server.address() as { port: number }).port}` + p, { ...init, headers: { "content-type": "application/json", "x-recall-token": token } });
   });
   afterEach(async () => {
     server.close();
@@ -714,6 +731,11 @@ describe("dashboard api", () => {
   it("overview needs the token and returns the graph", async () => {
     expect((await call("/api/overview", {}, "wrong")).status).toBe(401);
     expect((await (await call("/api/overview")).json()).nodes.length).toBeGreaterThan(0);
+  });
+
+  it("entries come one kind at a time", async () => {
+    expect(Array.isArray(await (await call("/api/entries?kind=decision")).json())).toBe(true);
+    expect((await call("/api/entries?kind=secret")).status).toBe(400);
   });
 
   it("overview on a missing folder is empty", async () => {
@@ -748,6 +770,67 @@ describe("dashboard api", () => {
     await put("wiki/old/old.md", "---\ntype: topic\ntags: []\nsources: []\ncreated: 2020-01-01\nupdated: 2020-01-01\n---\n[[graphify]]\n");
     expect((await post("/api/dismiss", { path: "wiki/old/old.md", ok: "stale" })).status).toBe(200);
     expect(await get("wiki/old/old.md")).toContain(`updated: ${today()}`);
+  });
+
+  it("settings count the same pages as the graph", async () => {
+    const state = await (await call("/api/state")).json();
+    const nodes = (await (await call("/api/overview")).json()).nodes;
+    expect(state.memory.pages).toBe(nodes.length);
+  });
+
+  it("shows whether the Claude apps use Recall without touching their files", async () => {
+    server.close();
+    const home = path.join(root, "..", `${path.basename(root)}-home`);
+    const code = { id: "claude-code", name: "Claude Code", dir: path.join(home, ".claude"), file: path.join(home, ".claude.json"), format: "json" as const, key: "mcpServers" };
+    const desk = { id: "claude-desktop", name: "Claude Desktop", dir: path.join(home, "Claude"), file: path.join(home, "Claude", "claude_desktop_config.json"), format: "json" as const, key: "mcpServers" };
+    await fs.mkdir(code.dir, { recursive: true });
+    await fs.writeFile(code.file, '{"mcpServers":{"recall":{}}}');
+    await fs.mkdir(path.join(desk.dir, "Claude Extensions", "local.dxt.someone.recall"), { recursive: true });
+    server = await startHttp(root, EN, 0, { token: "abc123", settingsFile, launch, apps: [], claude: [code, desk], claudeCli: null });
+    const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    const state = await (await fetch(base + "/api/state", { headers: { "x-recall-token": "abc123" } })).json();
+    expect(state.claude).toEqual([
+      { id: "claude-code", name: "Claude Code", installed: true, connected: true, cli: false },
+      { id: "claude-desktop", name: "Claude Desktop", installed: true, connected: true, cli: false },
+    ]);
+    const r = await fetch(base + "/api/apps", { method: "POST", headers: { "content-type": "application/json", "x-recall-token": "abc123" }, body: JSON.stringify({ id: "claude-code", connect: false }) });
+    expect(r.status).toBe(400);
+    expect(await fs.readFile(code.file, "utf8")).toBe('{"mcpServers":{"recall":{}}}');
+    await fs.rm(home, { recursive: true, force: true });
+  });
+
+  it("connects Claude Code through its own command, never by writing its file", async () => {
+    server.close();
+    const calls: string[][] = [];
+    server = await startHttp(root, EN, 0, { token: "abc123", settingsFile, launch, apps: [], claude: [], claudeCli: async (a) => { calls.push(a); } });
+    expect((await post("/api/apps", { id: "claude-code", connect: true })).status).toBe(200);
+    expect((await post("/api/apps", { id: "claude-code", connect: false })).status).toBe(200);
+    expect(calls).toEqual([
+      ["mcp", "remove", "-s", "user", "recall"],
+      ["mcp", "add", "-s", "user", "recall", "--", "node", "/x/index.js"],
+      ["mcp", "remove", "-s", "user", "recall"],
+    ]);
+  });
+
+  it("downloads the Claude Desktop extension and opens it, or says the download failed", async () => {
+    server.close();
+    const files = http.createServer((req, res) => (req.url === "/recall.mcpb" ? res.end("mcpb-bytes") : res.writeHead(404).end()));
+    await new Promise<void>((r) => files.listen(0, "127.0.0.1", r));
+    const at = `http://127.0.0.1:${(files.address() as { port: number }).port}`;
+    let opened = "";
+    const start = async (mcpbUrl: string) => {
+      server.close();
+      server = await startHttp(root, EN, 0, { token: "abc123", settingsFile, launch, apps: [], mcpbUrl, open: (f) => { opened = f; } });
+    };
+    await start(at + "/recall.mcpb");
+    expect((await post("/api/claude-desktop", {})).status).toBe(200);
+    expect(path.basename(opened)).toBe("recall.mcpb");
+    expect(await fs.readFile(opened, "utf8")).toBe("mcpb-bytes");
+    opened = "";
+    await start(at + "/missing.mcpb");
+    expect((await post("/api/claude-desktop", {})).status).toBe(400);
+    expect(opened).toBe("");
+    files.close();
   });
 
   it("saves the graph start setting", async () => {
@@ -839,6 +922,18 @@ describe("final review fixes", () => {
     expect(titles["wiki/trip/trip-plan.md"]).toBe("Piano di viaggio con Roma e cv");
     expect(titles["raw/2026-11-17-mempalace-export--cv-notes.md"]).toBe("Mempalace export / cv notes");
     expect((await pageInfo(kb, "wiki/trip/trip-plan.md"))?.title).toBe("Piano di viaggio con Roma e cv");
+  });
+
+  it("the page panel gets plain text and the titles of the linked pages", async () => {
+    const fm = "---\ntype: topic\ntags: []\n---\n";
+    await put("wiki/trip/trip.md", `${fm}# Viaggio\n- **2026-01-01**: Prendo il **treno** per [[trip-plan|il piano]] e **\`Roma\`**, vedi [[trip-plan]].\n- ~~**2025-12-01**: Volo~~ *(superseded on 2026-01-01)*\n${"parola ".repeat(80)}\n`);
+    await put("wiki/trip/trip-plan.md", `${fm}# Piano del viaggio\n[[trip]]\n`);
+    const p = (await pageInfo(new Kb(root), "wiki/trip/trip.md"))!;
+    expect(p.excerpt.startsWith("- 2026-01-01: Prendo il treno per il piano e Roma, vedi Piano del viaggio.")).toBe(true);
+    expect(p.excerpt).not.toMatch(/[*~`[\]]|Volo|superseded/);
+    expect(p.excerpt.endsWith("parola…")).toBe(true);
+    expect(p.excerpt.length).toBeLessThanOrEqual(401);
+    expect(p.names["wiki/trip/trip-plan.md"]).toBe("Piano del viaggio");
   });
 
   it("write keeps the ok field when the new text leaves it out", async () => {

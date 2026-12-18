@@ -56,7 +56,8 @@ Open Recall again (the same file, or the copy it installed) whenever you want to
 - change folder: if the new folder is empty Recall can move your memory there (it copies everything, checks it, then removes the old copy), or start a new one. It never mixes two memories;
 - change the language of the pages Recall creates;
 - connect or disconnect each AI app;
-- copy the command for Claude Code.
+- connect Claude Code with a switch, when its `claude` command is installed, or copy the command to run yourself;
+- install the Claude Desktop extension with one button.
 
 After a change, close and reopen your AI apps.
 
@@ -64,8 +65,8 @@ The settings live in one file, `settings.json`, in `%APPDATA%\Recall` on Windows
 
 ## Claude Desktop
 
-1. Download [recall.mcpb](https://github.com/GiovanniMenzano/recall/releases/latest/download/recall.mcpb).
-2. Double-click it: Claude Desktop opens and asks to install Recall. If nothing happens (on some Windows installs the file is not linked to Claude), open Claude Desktop, go to Settings, Extensions, and drag the file into that window.
+1. In the dashboard, open Settings, Claude and press Install in Claude Desktop. Recall downloads the extension and opens it. You can also download [recall.mcpb](https://github.com/GiovanniMenzano/recall/releases/latest/download/recall.mcpb) yourself and double-click it.
+2. Claude Desktop opens and asks to install Recall. If nothing happens (on some Windows installs the file is not linked to Claude), open Claude Desktop, go to Settings, Extensions, and drag the file into that window.
 3. Leave the memory folder empty: Recall uses the one chosen in the dashboard, or `Documents/Recall` if there is none. Pick a folder only if you want Claude to use a different memory from your other apps.
 4. Start a new chat. Recall introduces itself and asks a couple of questions, which you can skip.
 
@@ -90,7 +91,7 @@ recall-kb setup [--kb <folder>] [--lang en|it] [--dry-run]
 - `recall-kb --http [--port <n>]` serves the memory on `http://127.0.0.1:7437/mcp` for tools that connect to a URL. While the dashboard is open, the same address works too. Recall answers only requests from your own computer.
 - `--kb` and `RECALL_KB` override the folder in the settings, for example to keep two memories.
 
-Claude Code rewrites its own settings while it runs, so Recall does not touch them: copy the `claude mcp add ...` command from the dashboard, or from the output of setup.
+Claude Code rewrites its own settings while it runs, so Recall never edits them. When the `claude` command is on the PATH or in `~/.local/bin`, the dashboard switch runs `claude mcp add` and `claude mcp remove` for you, so Claude Code writes its own settings. Otherwise copy the `claude mcp add ...` command from the dashboard, or from the output of setup.
 
 ## If something goes wrong
 

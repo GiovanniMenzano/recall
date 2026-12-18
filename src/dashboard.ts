@@ -4,11 +4,12 @@
 import { spawn } from "node:child_process";
 import { promises as fs } from "node:fs";
 import http from "node:http";
+import os from "node:os";
 import path from "node:path";
 import { timingSafeEqual } from "node:crypto";
-import { App, Launch, configure, installedApps, isConnected, knownApps } from "./apps.js";
+import { App, Launch, claudeApps, configure, findClaude, installedApps, isConnected, knownApps } from "./apps.js";
 import { Kb, parseFrontmatter, setFrontmatterField, today } from "./kb.js";
-import { overview, pageInfo } from "./overview.js";
+import { entries, inGraph, overview, pageInfo } from "./overview.js";
 import { lintIssues } from "./tools.js";
 import { LANGS, Lang, parseLang, systemLang } from "./labels.js";
 // Each language named in itself, so a person finds their own in the list
@@ -25,6 +26,13 @@ export interface Dashboard {
   settingsFile: string;
   launch: Launch;
   apps?: App[];
+  // Claude Code and Claude Desktop, only shown: Recall never edits their settings
+  claude?: App[];
+  // Runs Claude Code's command; null when it is not on this computer. Tests pass a fake
+  claudeCli?: ((args: string[]) => Promise<unknown>) | null;
+  // Where the Claude Desktop extension comes from, and how a file opens in its own app
+  mcpbUrl?: string;
+  open?: (file: string) => void;
   // Address of the MCP endpoint on this same server, shown to the user
   mcpUrl: string;
 }
@@ -53,10 +61,14 @@ async function state(d: Dashboard) {
   const kb = s.kb ?? DEFAULT_FOLDER;
   const lang = s.lang ?? systemLang();
   const folder = await inspectFolder(kb);
-  const pages = folder === "memory" ? (await new Kb(kb).pages()).length : 0;
-  const all = d.apps ?? knownApps();
-  const found = new Set(await installedApps(all));
-  const apps = await Promise.all(all.map(async (a) => ({ id: a.id, name: a.name, installed: found.has(a), connected: found.has(a) && (await isConnected(a)) })));
+  const pages = folder === "memory" ? (await new Kb(kb).pages()).filter(inGraph).length : 0;
+  const status = async (list: App[]) => {
+    const found = new Set(await installedApps(list));
+    return Promise.all(list.map(async (a) => ({ id: a.id, name: a.name, installed: found.has(a), connected: found.has(a) && (await isConnected(a)) })));
+  };
+  const apps = await status(d.apps ?? knownApps());
+  const cli = d.claudeCli !== undefined ? d.claudeCli : await findClaude();
+  const claude = (await status(d.claude ?? claudeApps())).map((a) => ({ ...a, cli: a.id === "claude-code" && !!cli }));
   return {
     version: VERSION,
     configured: !!s.kb,
@@ -65,6 +77,7 @@ async function state(d: Dashboard) {
     langs: LANGS.map((id) => ({ id, name: NATIVE[id] })),
     memory: { folder, pages },
     apps,
+    claude,
     graphStart: s.graphStart ?? "all",
     settingsFile: d.settingsFile,
     mcpUrl: d.mcpUrl,
@@ -97,6 +110,7 @@ async function changeMemory(d: Dashboard, kbArg: unknown, langArg: unknown, mode
 }
 
 async function setApps(d: Dashboard, id: unknown, connect: unknown) {
+  if (id === "claude-code") return { "claude-code": await claudeCode(d, connect !== false) };
   const all = d.apps ?? knownApps();
   const found = await installedApps(all);
   const targets = id === "all" ? found : found.filter((a) => a.id === id);
@@ -110,6 +124,36 @@ async function setApps(d: Dashboard, id: unknown, connect: unknown) {
     }
   }
   return results;
+}
+
+// Remove first: add refuses a name that exists, and a moved Recall needs its new path anyway
+async function claudeCode(d: Dashboard, connect: boolean): Promise<string> {
+  const run = d.claudeCli !== undefined ? d.claudeCli : await findClaude();
+  if (!run) throw new Error("Claude Code's claude command is not on this computer: copy the command instead.");
+  const name = ["-s", "user", "recall"];
+  try {
+    await run(["mcp", "remove", ...name]).catch((e) => { if (!connect) throw e; });
+    if (connect) await run(["mcp", "add", ...name, "--", d.launch.command, ...d.launch.args]);
+    return connect ? "connected" : "disconnected";
+  } catch (e) {
+    return `error: ${(e as Error).message}`;
+  }
+}
+
+const MCPB = "https://github.com/GiovanniMenzano/recall/releases/latest/download/recall.mcpb";
+
+// Downloads the extension and opens it: Claude Desktop then asks the user to install it
+async function installDesktop(d: Dashboard) {
+  const r = await fetch(d.mcpbUrl ?? MCPB).catch(() => null);
+  if (!r?.ok) throw new Error("The extension could not be downloaded. Check the connection, or download it from the link.");
+  const file = path.join(os.tmpdir(), "recall.mcpb");
+  await fs.writeFile(file, Buffer.from(await r.arrayBuffer()));
+  if (d.open) d.open(file);
+  else {
+    const cmd = process.platform === "win32" ? "explorer.exe" : process.platform === "darwin" ? "open" : "xdg-open";
+    spawn(cmd, [file], { detached: true, stdio: "ignore" }).on("error", () => {}).unref();
+  }
+  return { file };
 }
 
 // Opens the memory folder in the file manager. Only ever the saved folder, never a path from the
@@ -194,6 +238,12 @@ export async function handleDashboard(req: http.IncomingMessage, res: http.Serve
       const m = await memory(d);
       return json(res, 200, m ? await overview(m.kb, { lang: m.lang }) : EMPTY), true;
     }
+    if (req.method === "GET" && url.pathname === "/api/entries") {
+      const kind = url.searchParams.get("kind");
+      if (kind !== "decision" && kind !== "idea" && kind !== "todo") throw new Error("Unknown kind of entry.");
+      const m = await memory(d);
+      return json(res, 200, m ? await entries(m.kb, kind, { lang: m.lang }) : []), true;
+    }
     if (req.method === "GET" && url.pathname === "/api/page") {
       const { kb, page: p } = await page(d, url.searchParams.get("path"));
       return json(res, 200, await pageInfo(kb, p.path)), true;
@@ -208,6 +258,7 @@ export async function handleDashboard(req: http.IncomingMessage, res: http.Serve
       if (g !== "all" && g !== "last") throw new Error("graphStart must be all or last.");
       return json(res, 200, await saveSettings({ graphStart: g }, d.settingsFile)), true;
     }
+    if (req.method === "POST" && url.pathname === "/api/claude-desktop") return json(res, 200, await installDesktop(d)), true;
     if (req.method === "POST" && url.pathname === "/api/apps") {
       const b = await body(req);
       return json(res, 200, await setApps(d, b.id, b.connect)), true;

@@ -15,16 +15,16 @@ export const PAGE = `<!doctype html>
 <style>
   :root {
     --bg:#ffffff; --side:#f5f6f5; --hover:#eceeed; --line:#e2e4e3; --ink:#1f2321; --soft:#646a67;
-    --field:#ffffff; --field-line:#cfd3d1; --accent:#2b6e5f; --accent-ink:#ffffff; --accent-soft:#e3efeb;
+    --field:#ffffff; --field-line:#cfd3d1; --control-line:#8a908d; --accent:#2b6e5f; --accent-ink:#ffffff; --accent-soft:#e3efeb;
     --bad:#b3261e; --bad-soft:#fbeae8; --code:#f2f3f2; --shadow:0 6px 24px rgba(20,30,25,.16);
-    --edge:rgba(31,35,33,.28); --edge-dim:rgba(31,35,33,.08); --k-memory:#2b6e5f; --k-wiki:#5b82b5; --k-journal:#a0701c; --k-raw:#8a8f8c; --k-other:#8a8f8c;
+    --edge:rgba(31,35,33,.28); --edge-dim:rgba(31,35,33,.08); --k-memory:#2b6e5f; --k-wiki:#5b82b5; --k-journal:#a0701c; --k-raw:#8a8f8c; --k-other:#7a6a9a;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg:#1e1f1f; --side:#262827; --hover:#313433; --line:#363938; --ink:#e3e5e4; --soft:#9da3a0;
-      --field:#2b2d2c; --field-line:#444847; --accent:#6cc0a9; --accent-ink:#0f2621; --accent-soft:#23332e;
+      --field:#2b2d2c; --field-line:#444847; --control-line:#7a7f7c; --accent:#6cc0a9; --accent-ink:#0f2621; --accent-soft:#23332e;
       --bad:#f08b80; --bad-soft:#3a2523; --code:#2a2c2b; --shadow:0 6px 24px rgba(0,0,0,.5);
-      --edge:rgba(227,229,228,.28); --edge-dim:rgba(227,229,228,.08); --k-memory:#6cc0a9; --k-wiki:#8fb0d6; --k-journal:#d9a957; --k-raw:#8d9390; --k-other:#8d9390;
+      --edge:rgba(227,229,228,.28); --edge-dim:rgba(227,229,228,.08); --k-memory:#6cc0a9; --k-wiki:#8fb0d6; --k-journal:#d9a957; --k-raw:#8d9390; --k-other:#b3a6d1;
     }
   }
   * { box-sizing:border-box; }
@@ -61,11 +61,11 @@ export const PAGE = `<!doctype html>
   button.btn.primary { background:var(--accent); border-color:var(--accent); color:var(--accent-ink); font-weight:600; }
   button.btn.primary:hover { filter:brightness(1.08); }
   button.btn:disabled { opacity:.55; cursor:default; filter:none; }
-  input[type=text], select { font:inherit; font-size:14px; color:var(--ink); background:var(--field); border:1px solid var(--field-line); border-radius:6px; padding:6px 10px; }
+  input[type=text], select { font:inherit; font-size:14px; color:var(--ink); background:var(--field); border:1px solid var(--control-line); border-radius:6px; padding:6px 10px; }
   input[type=text] { width:100%; }
   ::placeholder { color:var(--soft); opacity:1; }
   select { padding-right:28px; }
-  .switch { position:relative; width:40px; height:22px; flex:none; border-radius:11px; border:0; padding:0; background:var(--field-line); cursor:pointer; transition:background .18s ease-out; }
+  .switch { position:relative; width:40px; height:22px; flex:none; border-radius:11px; border:0; padding:0; background:var(--control-line); cursor:pointer; transition:background .18s ease-out; }
   .switch::after { content:""; position:absolute; left:3px; top:3px; width:16px; height:16px; border-radius:50%; background:#fff; box-shadow:0 1px 2px rgba(0,0,0,.25); transition:transform .18s ease-out; }
   .switch[aria-checked=true] { background:var(--accent); }
   .switch[aria-checked=true]::after { transform:translateX(18px); }
@@ -91,8 +91,9 @@ export const PAGE = `<!doctype html>
   .search { position:relative; flex:0 1 320px; }
   .search input { width:100%; }
   .results { position:absolute; top:calc(100% + 4px); left:0; right:0; z-index:5; background:var(--field); border:1px solid var(--field-line); border-radius:6px; box-shadow:var(--shadow); padding:4px; }
-  .results button { display:block; width:100%; text-align:left; font:inherit; font-size:14px; color:var(--ink); background:none; border:0; border-radius:4px; padding:5px 8px; cursor:pointer; }
-  .results button:hover, .results button.on { background:var(--hover); }
+  .results [role=option], .results p { font-size:14px; color:var(--ink); border-radius:4px; padding:5px 8px; margin:0; cursor:pointer; }
+  .results [role=option]:hover, .results .on { background:var(--hover); }
+  .results p { color:var(--soft); cursor:default; }
   #dash > header .btn { margin-left:auto; }
   .cols { flex:1; display:grid; grid-template-columns:236px minmax(0,1fr) 300px; min-height:0; }
   .col { background:var(--side); padding:16px 14px; overflow:auto; font-size:14px; }
@@ -102,11 +103,21 @@ export const PAGE = `<!doctype html>
   .col h2:first-child { margin-top:0; }
   .num { display:flex; justify-content:space-between; align-items:baseline; padding:5px 0; border-bottom:1px solid var(--line); }
   .num strong { font-size:16px; font-weight:650; font-variant-numeric:tabular-nums; }
-  .num .hint { border-bottom:1px dotted var(--soft); cursor:help; }
+  button.num, button.row { width:100%; font:inherit; color:inherit; text-align:left; background:none; border-width:0 0 1px; border-radius:0; cursor:pointer; }
+  button.row { border:0; }
+  button.num[aria-current=true] .lbl > span { color:var(--accent); font-weight:650; }
+  .num .lbl { display:flex; flex-direction:column; gap:1px; }
+  .num small { font-size:12.5px; color:var(--soft); line-height:1.35; }
+  button.num:hover .lbl > span, button.row:hover span:first-child { text-decoration:underline; text-underline-offset:2px; }
+  button.more { padding:4px 0; }
+  .entries { list-style:none; margin:0 0 6px; padding:0; }
+  .entries li { padding:5px 0; border-bottom:1px solid var(--line); line-height:1.45; }
+  .entries .when { display:block; font-size:12.5px; color:var(--soft); }
+  .col h2 .linkish { font-weight:600; color:var(--ink); }
   .row { display:flex; justify-content:space-between; gap:8px; padding:4px 0; }
   .row span:last-child, .more { color:var(--soft); font-variant-numeric:tabular-nums; }
   .more { padding:4px 0; }
-  .linkish { font:inherit; color:var(--ink); background:none; border:0; padding:0; cursor:pointer; text-align:left; text-decoration:underline; text-decoration-color:var(--field-line); text-underline-offset:2px; }
+  .linkish { font:inherit; color:var(--ink); background:none; border:0; padding:0; cursor:pointer; text-align:left; text-decoration:underline; text-decoration-color:var(--soft); text-underline-offset:2px; }
   .linkish:hover { text-decoration-color:var(--ink); }
   .app { display:flex; align-items:center; gap:8px; padding:4px 0; }
   .dot { width:8px; height:8px; border-radius:50%; background:var(--accent); flex:none; }
@@ -115,8 +126,14 @@ export const PAGE = `<!doctype html>
   .stage { position:relative; min-width:0; min-height:0; overflow:hidden; }
   .stage:focus-visible { outline-offset:-3px; }
   #graph { position:absolute; inset:0; }
-  .caption { position:absolute; left:14px; top:12px; color:var(--soft); font-size:13px; pointer-events:none; }
-  .legend { position:absolute; right:14px; top:12px; display:flex; gap:12px; color:var(--soft); font-size:12.5px; pointer-events:none; }
+  .top { position:absolute; left:14px; right:14px; top:8px; display:flex; justify-content:space-between; align-items:flex-start; gap:12px; pointer-events:none; }
+  .caption .help { display:block; font-size:12.5px; margin-top:2px; }
+  .caption { flex:1 1 auto; min-width:0; padding-top:4px; color:var(--soft); font-size:13px; text-wrap:pretty; }
+  .legend { flex:none; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:4px; color:var(--soft); font-size:12.5px; }
+  .legend button { pointer-events:auto; font:inherit; color:inherit; background:none; border:0; border-radius:6px; padding:3px 6px; cursor:pointer; }
+  .legend button:hover { background:var(--hover); color:var(--ink); }
+  .legend button[aria-pressed=false] { text-decoration:line-through; }
+  .legend button[aria-pressed=false] i { background:transparent !important; box-shadow:inset 0 0 0 1.5px var(--soft); }
   .legend i { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:5px; vertical-align:middle; }
   .modes { position:absolute; left:14px; bottom:14px; display:flex; border:1px solid var(--field-line); border-radius:7px; overflow:hidden; background:var(--field); }
   .modes button { font:inherit; font-size:13px; border:0; background:none; color:var(--ink); padding:5px 12px; cursor:pointer; }
@@ -142,20 +159,21 @@ export const PAGE = `<!doctype html>
   .panel-head h3 { font-size:17px; margin:0 0 2px; word-break:break-word; }
   .panel-head h3:focus { outline:none; }
   .meta { color:var(--soft); }
-  .file { color:var(--soft); font-size:12.5px; margin:2px 0 10px; overflow-wrap:anywhere; }
-  .links { display:flex; flex-wrap:wrap; gap:4px 10px; }
+  .file { color:var(--soft); font-size:12.5px; margin:6px 0 4px; overflow-wrap:anywhere; }
+  .links { display:flex; flex-direction:column; align-items:flex-start; gap:4px; }
   .excerpt { color:var(--soft); border-top:1px solid var(--line); padding-top:10px; margin-top:12px; white-space:pre-line; overflow-wrap:anywhere; }
   .issue { margin-top:12px; padding:10px 12px; border-radius:6px; background:var(--accent-soft); }
   .issue.bad { background:var(--bad-soft); color:var(--bad); }
   .issue .btn { margin-top:8px; }
-  .acts { display:flex; gap:8px; margin-top:14px; flex-wrap:wrap; }
+  .acts { display:flex; gap:8px; margin-top:12px; flex-wrap:wrap; }
   .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
   @media (max-width: 900px) {
     .cols { display:flex; flex-direction:column; overflow:auto; }
     .stage { flex:none; height:62vh; }
     .col.right { order:2; border:0; border-top:1px solid var(--line); overflow:visible; }
     .col.left { order:3; border:0; border-top:1px solid var(--line); overflow:visible; }
-    .legend { left:14px; right:auto; top:32px; }
+    .top { flex-direction:column; gap:2px; right:150px; }
+    .legend { justify-content:flex-start; margin-left:-6px; }
     .fit { top:8px; bottom:auto; }
   }
   @media (max-width: 720px) {
@@ -178,7 +196,7 @@ export const PAGE = `<!doctype html>
 <div id="dash" class="hidden">
   <header>
     <b>Recall</b>
-    <div class="search"><input type="text" id="search" autocomplete="off" spellcheck="false"><div class="results hidden" id="results"></div></div>
+    <div class="search"><input type="text" id="search" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="results"><div class="results hidden" id="results" role="listbox"></div></div>
     <button type="button" class="btn" id="to-settings"></button>
   </header>
   <div class="cols">
@@ -187,8 +205,7 @@ export const PAGE = `<!doctype html>
       <div id="graph"></div>
       <div class="list hidden" id="list"></div>
       <div class="empty hidden" id="empty"></div>
-      <div class="caption" id="caption"></div>
-      <div class="legend" id="legend"></div>
+      <div class="top"><div class="caption" id="caption"></div><div class="legend" id="legend"></div></div>
       <div class="modes" id="modes"></div>
       <button type="button" class="btn fit hidden" id="fit"></button>
     </div>
@@ -219,11 +236,16 @@ var T = {
     lang: "Language of the pages",
     langDesc: "The language Recall writes new pages in.",
     connectThese: "AI apps to connect",
-    connectDesc: "They can read and write the memory. You can change this later.",
+    connectDesc: "Recall adds itself to the settings of these apps, so they can read and write the memory. You can remove it whenever you like.",
+    desktopWelcome: "Claude Desktop opens and asks you to confirm the extension.",
     noApps: "No AI app found on this computer. You can connect one later from here.",
     start: "Start",
     working: "Working...",
-    done: "Done. Close and reopen your AI apps: Recall will be there.",
+    done: function (names, desktop, failed) {
+      return (names.length ? "Done. Recall is connected to " + joinNames(names, "and") + ": close and reopen them to use it." : "Done. Your memory is ready: connect an AI app from Settings.")
+        + (desktop ? " In Claude Desktop, confirm the extension." : "")
+        + (failed.length ? " Could not connect " + joinNames(failed, "and") + ": try again from Settings, AI apps." : "");
+    },
     memoryLead: "Your memory is a folder of text pages. Your AI apps read it and add to it; you can open, edit or move it whenever you like.",
     folder: "Memory folder",
     pages: function (n) { return n === 1 ? "1 page" : n + " pages"; },
@@ -254,8 +276,10 @@ var T = {
     disconnectedNow: function (n) { return n + " disconnected. Close and reopen it to apply the change."; },
     claudeLead: "Claude installs Recall in its own way.",
     desktop: "Claude Desktop",
-    desktopDesc: "Download the extension, then open it from Settings, Extensions. Leave the folder field empty.",
-    download: "Download extension",
+    desktopDesc: "Recall downloads the extension and opens it, then Claude Desktop asks you to install it. Leave the folder field empty.",
+    install: "Install in Claude Desktop",
+    download: "Download the file",
+    desktopOpened: function (f) { return "Extension opened. If Claude Desktop does not ask to install it, drag " + f + " into its Settings, Extensions."; },
     code: "Claude Code",
     codeDesc: "Run this command once in a terminal.",
     copy: "Copy",
@@ -272,15 +296,22 @@ var T = {
     inMemory: "In your memory",
     num: { pages: "Pages", decisions: "Decisions", ideas: "Ideas", todo: "To do" },
     hints: { decisions: "The choices you made, which the AIs must respect", ideas: "Proposals saved but not decided yet" },
+    noResults: "No page with this name",
+    noEntries: { decisions: "No decisions saved yet.", ideas: "No open ideas.", todo: "Nothing left to do." },
+    fewer: "Show fewer",
     topics: "Topics",
     andMore: function (n) { return "and " + n + " more"; },
     appsUsing: "AI apps using the memory",
     notLinked: function (n) { return n + ", not connected"; },
     graphLabel: "Graph of the memory pages. Arrow keys move along the links, Enter opens the page.",
     modes: { overview: "Overview", nearby: "Nearby pages", list: "List" },
-    showing: { all: function (n) { return "All pages, " + n; }, near: function (name) { return "Pages near " + name; }, sel: function (name, n) { return n ? name + " and " + (n === 1 ? "1 linked page" : n + " linked pages") : name + ", no links"; }, out: function (name) { return name + " is not in the graph"; } },
+    showing: { all: function (n) { return "All pages, " + n; }, near: function (name) { return "Pages near " + name; }, sel: function (name, n) { return n ? name + " and " + (n === 1 ? "1 linked page" : n + " linked pages") : name + ", no links"; }, out: function (name) { return name + " is not in the graph"; }, nearOut: function (out, name) { return out + " is not in the graph: pages near " + name; }, some: function (n, all) { return n + " of " + all + " pages"; } },
+    loading: "Loading...",
+    legendLabel: "Show or hide a kind of page",
+    types: { project: "project", concept: "concept", person: "person", place: "place", event: "event", index: "index", overview: "overview" },
     fit: "Fit view",
-    kinds: { memory: "Memory", wiki: "Topics", journal: "Journal", raw: "Sources", other: "Other" },
+    kinds: { memory: "Memory", wiki: "Topics", journal: "Journal", raw: "Imported sources", other: "Other" },
+    graphHelp: "Each dot is a page, lines are links. Click a dot to open it.",
     kindOf: { memory: "Memory", wiki: "Topic", journal: "Journal", raw: "Source", other: "Page" },
     announce: function (name, n) { return name + ", " + (n === 1 ? "1 link" : n + " links"); },
     emptyTitle: "Pages appear here when an AI saves something",
@@ -315,18 +346,23 @@ var T = {
   it: {
     sections: { memory: "Memoria", dash: "Dashboard", apps: "App di IA", claude: "Claude", dev: "Per sviluppatori" },
     version: function (v) { return "Versione " + v; },
-    welcome: "Benvenuto in Recall",
+    welcome: "Ti diamo il benvenuto in Recall",
     welcomeLead: "Recall dà alle tue app di IA una memoria che resta su questo computer, in una cartella di pagine di testo che puoi aprire quando vuoi.",
     where: "Cartella della memoria",
     whereDesc: "Dove Recall tiene le pagine. Una cartella vuota, o la cartella di una memoria che hai già.",
     lang: "Lingua delle pagine",
     langDesc: "La lingua in cui Recall scrive le pagine nuove.",
     connectThese: "App di IA da collegare",
-    connectDesc: "Potranno leggere e scrivere nella memoria. Puoi cambiare idea più tardi.",
+    connectDesc: "Recall si aggiunge alle impostazioni di queste app, così possono leggere e scrivere nella memoria. Puoi toglierla quando vuoi.",
+    desktopWelcome: "Si apre Claude Desktop e ti chiede di confermare l'estensione.",
     noApps: "Non ho trovato app di IA su questo computer. Potrai collegarne una più tardi da qui.",
     start: "Inizia",
     working: "Un momento...",
-    done: "Fatto. Chiudi e riapri le tue app di IA: Recall sarà lì.",
+    done: function (names, desktop, failed) {
+      return (names.length ? "Fatto. Recall è collegata a " + joinNames(names, "e") + ": chiudile e riaprile per usarla." : "Fatto. La memoria è pronta: collega un'app di IA dalle Impostazioni.")
+        + (desktop ? " In Claude Desktop conferma l'estensione." : "")
+        + (failed.length ? " Non è stato possibile collegare " + joinNames(failed, "e") + ": riprova da Impostazioni, App di IA." : "");
+    },
     memoryLead: "La tua memoria è una cartella di pagine di testo. Le tue app di IA la leggono e la arricchiscono; tu puoi aprirla, modificarla o spostarla quando vuoi.",
     folder: "Cartella della memoria",
     pages: function (n) { return n === 1 ? "1 pagina" : n + " pagine"; },
@@ -357,8 +393,10 @@ var T = {
     disconnectedNow: function (n) { return n + " scollegata. Chiudila e riaprila per applicare la modifica."; },
     claudeLead: "Claude installa Recall a modo suo.",
     desktop: "Claude Desktop",
-    desktopDesc: "Scarica l'estensione, poi aprila da Impostazioni, Estensioni. Lascia vuoto il campo della cartella.",
-    download: "Scarica l'estensione",
+    desktopDesc: "Recall scarica l'estensione e la apre, poi Claude Desktop ti chiede di installarla. Lascia vuoto il campo della cartella.",
+    install: "Installa in Claude Desktop",
+    download: "Scarica il file",
+    desktopOpened: function (f) { return "Estensione aperta. Se Claude Desktop non chiede di installarla, trascina " + f + " nelle sue Impostazioni, Estensioni."; },
     code: "Claude Code",
     codeDesc: "Esegui questo comando una volta in un terminale.",
     copy: "Copia",
@@ -375,15 +413,22 @@ var T = {
     inMemory: "Nella tua memoria",
     num: { pages: "Pagine", decisions: "Decisioni", ideas: "Idee", todo: "Da fare" },
     hints: { decisions: "Le scelte che hai fatto e che le IA devono rispettare", ideas: "Proposte salvate ma non ancora decise" },
+    noResults: "Nessuna pagina con questo nome",
+    noEntries: { decisions: "Ancora nessuna decisione salvata.", ideas: "Nessuna idea aperta.", todo: "Niente da fare." },
+    fewer: "Mostra meno",
     topics: "Argomenti",
     andMore: function (n) { return "e altri " + n; },
     appsUsing: "App che usano la memoria",
     notLinked: function (n) { return n + ", non collegata"; },
     graphLabel: "Grafo delle pagine della memoria. Le frecce seguono i collegamenti, Invio apre la pagina.",
     modes: { overview: "Panoramica", nearby: "Pagine vicine", list: "Elenco" },
-    showing: { all: function (n) { return "Tutte le pagine, " + n; }, near: function (name) { return "Pagine vicine a " + name; }, sel: function (name, n) { return n ? name + " e " + (n === 1 ? "1 pagina collegata" : n + " pagine collegate") : name + ", nessun collegamento"; }, out: function (name) { return name + " non è nel grafo"; } },
+    showing: { all: function (n) { return "Tutte le pagine, " + n; }, near: function (name) { return "Pagine vicine a " + name; }, sel: function (name, n) { return n ? name + " e " + (n === 1 ? "1 pagina collegata" : n + " pagine collegate") : name + ", nessun collegamento"; }, out: function (name) { return name + " non è nel grafo"; }, nearOut: function (out, name) { return out + " non è nel grafo: pagine vicine a " + name; }, some: function (n, all) { return n + " pagine su " + all; } },
+    loading: "Carico...",
+    legendLabel: "Mostra o nascondi un tipo di pagina",
+    types: { project: "progetto", concept: "concetto", person: "persona", place: "luogo", event: "evento", index: "indice", overview: "panoramica" },
     fit: "Adatta la vista",
-    kinds: { memory: "Memoria", wiki: "Argomenti", journal: "Diario", raw: "Fonti", other: "Altro" },
+    kinds: { memory: "Memoria", wiki: "Argomenti", journal: "Diario", raw: "Fonti importate", other: "Altro" },
+    graphHelp: "Ogni punto è una pagina, le linee sono i collegamenti. Clicca un punto per aprirlo.",
     kindOf: { memory: "Memoria", wiki: "Argomento", journal: "Diario", raw: "Fonte", other: "Pagina" },
     announce: function (name, n) { return name + ", " + (n === 1 ? "1 collegamento" : n + " collegamenti"); },
     emptyTitle: "Le pagine compariranno qui quando un'IA salva qualcosa",
@@ -425,6 +470,9 @@ var S = null;
 var L = T.en;
 var section = "memory";
 
+// "a, b and c"
+function joinNames(names, and) { return names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " " + and + " " + names[names.length - 1]; }
+
 function el(tag, props, kids) {
   var e = document.createElement(tag);
   if (props) Object.keys(props).forEach(function (k) {
@@ -444,7 +492,8 @@ function toast(text, bad) {
   t.textContent = text;
   t.className = "show" + (bad ? " bad" : "");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(function () { t.className = bad ? "bad" : ""; }, bad ? 9000 : 6000);
+  // Long messages stay long enough to read
+  toastTimer = setTimeout(function () { t.className = bad ? "bad" : ""; }, Math.max(bad ? 9000 : 6000, text.length * 60));
 }
 
 function api(method, path, data) {
@@ -497,25 +546,34 @@ function copyButton(text) {
 }
 
 function welcome() {
-  var found = S.apps.filter(function (a) { return a.installed; });
+  // Claude Desktop installs through its own extension, so its switch opens that instead
+  var found = (S.claude || []).filter(function (a) { return a.cli || (a.id === "claude-desktop" && !a.connected); })
+    .concat(S.apps).filter(function (a) { return a.installed; });
   var folder = el("input", { type: "text", value: S.kb, id: "folder", "aria-label": L.where, spellcheck: false });
   var lang = langSelect(S.lang, "lang");
   var switches = found.map(function (a) {
     var s = switcher(true, a.name, function (s, on) { s.setAttribute("aria-checked", on ? "true" : "false"); });
     s.dataset.id = a.id;
-    return item(a.name, null, [s]);
+    return item(a.name, a.id === "claude-desktop" ? L.desktopWelcome : null, [s]);
   });
   var go = btn(L.start, null, true);
   go.addEventListener("click", function () {
     busy(go, true);
     api("POST", "/api/memory", { kb: folder.value, lang: lang.value, mode: "new" })
       .then(function () {
-        var ids = switches.map(function (r) { return r.querySelector(".switch"); })
-          .filter(function (s) { return s.getAttribute("aria-checked") === "true"; })
-          .map(function (s) { return s.dataset.id; });
-        return ids.reduce(function (p, id) { return p.then(function () { return api("POST", "/api/apps", { id: id, connect: true }); }); }, Promise.resolve());
+        var picked = found.filter(function (a, i) { return switches[i].querySelector(".switch").getAttribute("aria-checked") === "true"; });
+        var names = [], failed = [], desktop = false;
+        // One at a time, and one failure does not stop the others
+        return picked.reduce(function (p, a) {
+          return p.then(function () {
+            if (a.id === "claude-desktop") return api("POST", "/api/claude-desktop").then(function () { desktop = true; }, function () { failed.push(a.name); });
+            return api("POST", "/api/apps", { id: a.id, connect: true }).then(function (r) {
+              ((r[a.id] || "").indexOf("error") === 0 ? failed : names).push(a.name);
+            }, function () { failed.push(a.name); });
+          });
+        }, Promise.resolve()).then(function () { toast(L.done(names, desktop, failed), failed.length > 0); });
       })
-      .then(function () { toast(L.done); return load(); })
+      .then(function () { return load(); })
       .catch(function (e) { busy(go, false); toast(e.message, true); });
   });
   var where = el("div", { className: "item stack" }, [
@@ -606,34 +664,53 @@ function changer(close) {
   return wrap;
 }
 
-function appsPage() {
-  var rows = S.apps.map(function (a) {
-    if (!a.installed) return item(a.name, L.notFound, null, "off");
-    var desc = el("div", { className: "desc", text: a.connected ? L.connected : L.notConnected });
-    var s = switcher(a.connected, a.name, function (s, on) {
-      busy(s, true);
-      api("POST", "/api/apps", { id: a.id, connect: on })
-        .then(function (r) {
-          var out = r[a.id] || "";
-          if (out.indexOf("error") === 0) throw new Error(out.slice(7));
-          toast(on ? L.connectedNow(a.name) : L.disconnectedNow(a.name));
-          return load();
-        })
-        .catch(function (e) { busy(s, false); toast(e.message, true); });
-    });
-    return item(a.name, desc, [s]);
+// The apps Recall can connect, Claude Code too when its own command is on this computer
+function linkable() {
+  return (S.claude || []).filter(function (a) { return a.cli; }).concat(S.apps);
+}
+
+function appRow(a) {
+  if (!a.installed) return item(a.name, L.notFound, null, "off");
+  var desc = el("div", { className: "desc", text: a.connected ? L.connected : L.notConnected });
+  var s = switcher(a.connected, a.name, function (s, on) {
+    busy(s, true);
+    api("POST", "/api/apps", { id: a.id, connect: on })
+      .then(function (r) {
+        var out = r[a.id] || "";
+        if (out.indexOf("error") === 0) throw new Error(out.slice(7));
+        toast(on ? L.connectedNow(a.name) : L.disconnectedNow(a.name));
+        return load();
+      })
+      .catch(function (e) { busy(s, false); toast(e.message, true); });
   });
-  return [el("h1", { text: L.sections.apps }), el("p", { className: "lead", text: L.appsLead })].concat(rows);
+  return item(a.name, desc, [s]);
+}
+
+function appsPage() {
+  return [el("h1", { text: L.sections.apps }), el("p", { className: "lead", text: L.appsLead })].concat(linkable().map(appRow));
 }
 
 function claudePage() {
+  function state(id, text) {
+    var a = (S.claude || []).filter(function (x) { return x.id === id && x.installed; })[0];
+    // Once connected the how-to is noise: the command stays below for a reinstall
+    return !a ? text : a.connected ? L.connected : L.notConnected + ". " + text;
+  }
   var dl = el("a", { className: "btn", href: "https://github.com/GiovanniMenzano/recall/releases/latest/download/recall.mcpb", text: L.download, target: "_blank", rel: "noopener" });
+  var install = btn(L.install, function () {
+    busy(install, true);
+    api("POST", "/api/claude-desktop", {})
+      .then(function (r) { busy(install, false); toast(L.desktopOpened(r.file)); })
+      .catch(function (e) { busy(install, false); toast(e.message, true); });
+  }, true);
+  var code = (S.claude || []).filter(function (a) { return a.id === "claude-code" && a.cli; })[0];
   return [
     el("h1", { text: L.sections.claude }),
     el("p", { className: "lead", text: L.claudeLead }),
-    item(L.desktop, L.desktopDesc, [dl]),
-    el("div", { className: "item stack" }, [
-      el("div", { className: "info" }, [el("div", { className: "name", text: L.code }), el("div", { className: "desc", text: L.codeDesc })]),
+    item(L.desktop, state("claude-desktop", L.desktopDesc), [install, dl]),
+    // With its command on this computer Claude Code gets a switch like the other apps
+    code ? appRow(code) : el("div", { className: "item stack" }, [
+      el("div", { className: "info" }, [el("div", { className: "name", text: L.code }), el("div", { className: "desc", text: state("claude-code", L.codeDesc) })]),
       el("code", { text: S.claudeCode }),
       el("div", { className: "row-actions" }, [copyButton(S.claudeCode)])
     ])
@@ -707,6 +784,7 @@ function render() {
   var dash = S.configured && location.hash !== "#settings";
   document.getElementById("dash").className = dash ? "" : "hidden";
   document.getElementById("shell").className = dash ? "shell hidden" : "shell";
+  if (!dash) shownMode = null;
   if (dash) renderDash(); else renderShell();
 }
 
@@ -722,12 +800,18 @@ var started = false;   // the graph start option applies once per page load
 var rightView = "activity";
 var opener = null;     // what had focus before the panel opened
 var nodes = {};        // id to the node object force-graph moves around
+var known = {};        // titles of pages the graph leaves out (index, log), learnt from the panel
+var listBack = null;    // the list a page was opened from, for Back when the trail is empty
+var allTopics = false; // the topics list is open past the first five
+var trail = [];        // pages opened before this one in the panel, for Back
+var hidden = {};       // kinds the legend hides; all shown on every load
+var shownMode = null;  // the mode the graph last drew, to refit when it changes
 
 // Colors are read once per frame: the graph asks for them for every point
 var colors = {};
 function css(v) { return colors[v] || (colors[v] = getComputedStyle(document.documentElement).getPropertyValue(v).trim()); }
 // Pages read by their title; the file name stays in the panel and in search
-function nameOf(id) { return nodes[id] ? nodes[id].title || nodes[id].name : id.split("/").pop().replace(/[.]md$/, ""); }
+function nameOf(id) { return nodes[id] ? nodes[id].title || nodes[id].name : known[id] || id.split("/").pop().replace(/[.]md$/, ""); }
 function matches(n, q) { return !q || n.title.toLowerCase().indexOf(q) >= 0 || n.name.toLowerCase().indexOf(q) >= 0; }
 function localDay(offset) {
   var d = new Date(Date.now() - offset * 86400000);
@@ -774,17 +858,30 @@ function renderLeft() {
   var c = document.getElementById("left");
   c.textContent = "";
   c.appendChild(el("h2", { text: L.inMemory }));
+  // Pages opens the list; the others show their entries in the right column
   [["pages", O.counts.pages], ["decisions", O.counts.decisions], ["ideas", O.counts.ideas], ["todo", O.counts.todos]].forEach(function (r) {
-    var hint = L.hints[r[0]];
-    var label = el("span", { text: L.num[r[0]], title: hint, className: hint ? "hint" : undefined, tabIndex: hint ? 0 : undefined, "aria-description": hint });
-    c.appendChild(el("div", { className: "num" }, [label, el("strong", { text: String(r[1]) })]));
+    var open = r[0] === "pages"
+      ? function () { if (mode !== "list") { mode = "list"; renderModes(); renderGraph(); } }
+      : function () { showEntries(r[0], true); };
+    var label = el("span", { className: "lbl" }, [el("span", { text: L.num[r[0]] }), L.hints[r[0]] && el("small", { text: L.hints[r[0]] })]);
+    c.appendChild(el("button", { type: "button", className: "num", "data-key": r[0], "aria-current": rightView === "list:" + r[0] ? "true" : "false", on: { click: open } }, [label, el("strong", { text: String(r[1]) })]));
   });
   if (O.topics.length) {
     c.appendChild(el("h2", { text: L.topics }));
-    O.topics.slice(0, 5).forEach(function (t) { c.appendChild(el("div", { className: "row" }, [el("span", { text: t.name }), el("span", { text: String(t.pages) })])); });
-    if (O.topics.length > 5) c.appendChild(el("div", { className: "more", text: L.andMore(O.topics.length - 5) }));
+    (allTopics ? O.topics : O.topics.slice(0, 5)).forEach(function (t) {
+      var kids = [el("span", { text: t.title }), el("span", { text: String(t.pages) })];
+      c.appendChild(t.page && nodes[t.page]
+        ? el("button", { type: "button", className: "row", on: { click: function () { select(t.page); } } }, kids)
+        : el("div", { className: "row" }, kids));
+    });
+    if (O.topics.length > 5) c.appendChild(el("button", { type: "button", className: "linkish more", text: allTopics ? L.fewer : L.andMore(O.topics.length - 5), on: { click: function () {
+      allTopics = !allTopics;
+      renderLeft();
+      document.querySelector("#left button.more").focus();
+    } } }));
   }
-  var apps = S.apps.filter(function (a) { return a.installed; });
+  // Claude first: shown only, its settings stay its own
+  var apps = (S.claude || []).concat(S.apps).filter(function (a) { return a.installed; });
   if (apps.length) {
     c.appendChild(el("h2", { text: L.appsUsing }));
     apps.forEach(function (a) {
@@ -793,12 +890,19 @@ function renderLeft() {
   }
 }
 
+// Which list the right column shows, marked in the left one
+function markLeft() {
+  [].forEach.call(document.querySelectorAll("#left button.num"), function (b) { b.setAttribute("aria-current", rightView === "list:" + b.getAttribute("data-key") ? "true" : "false"); });
+}
+
 var MAIN = ["secret", "broken-link", "orphan", "old-idea", "to-ingest", "stale"];
 
 function renderRight() {
   if (rightView === "panel" && sel && nodes[sel]) return showPanel(sel, false);
   if (rightView.indexOf("care:") === 0) return showConcerned(rightView.slice(5), false);
+  if (rightView.indexOf("list:") === 0) return showEntries(rightView.slice(5), false);
   rightView = "activity";
+  markLeft();
   var c = document.getElementById("right");
   c.textContent = "";
   c.appendChild(el("h2", { text: L.recent }));
@@ -835,6 +939,7 @@ function renderRight() {
 // The pages a kind of problem concerns; the graph moves to the first one
 function showConcerned(kind, move) {
   rightView = "care:" + kind;
+  markLeft();
   var paths = [];
   O.problems.forEach(function (p) { if (p.kind === kind && p.path && paths.indexOf(p.path) < 0) paths.push(p.path); });
   var c = document.getElementById("right");
@@ -850,15 +955,70 @@ function showConcerned(kind, move) {
   }
 }
 
+// Decisions, ideas or things to do, by page; a page title opens the page, and its Back comes here
+function showEntries(key, move) {
+  if (sel) select(null);
+  var view = "list:" + key;
+  rightView = view;
+  markLeft();
+  var c = document.getElementById("right");
+  // A refresh redraws the list: focus inside it stays on its title
+  if (c.contains(document.activeElement)) move = true;
+  c.textContent = "";
+  c.setAttribute("aria-busy", "true");
+  var title = el("h3", { text: L.num[key], tabIndex: -1 });
+  c.appendChild(el("div", { className: "panel-head" }, [title, btn(L.close, function () { rightView = "activity"; renderRight(); })]));
+  if (L.hints[key]) c.appendChild(el("div", { className: "meta", text: L.hints[key] }));
+  var wait = c.appendChild(el("p", { className: "more", text: L.loading }));
+  if (move) title.focus();
+  api("GET", "/api/entries?kind=" + { decisions: "decision", ideas: "idea", todo: "todo" }[key]).then(function (groups) {
+    if (rightView !== view) return;
+    c.removeAttribute("aria-busy");
+    wait.remove();
+    if (!groups.length) c.appendChild(el("p", { className: "more", text: L.noEntries[key] }));
+    groups.forEach(function (g) {
+      known[g.path] = g.title;
+      var name = nodes[g.path]
+        ? el("button", { type: "button", className: "linkish", text: g.title, on: { click: function () { select(g.path, false, view); } } })
+        : g.title;
+      c.appendChild(el("h2", {}, [name]));
+      c.appendChild(el("ul", { className: "entries" }, g.items.map(function (it) {
+        return el("li", {}, [it.date && el("span", { className: "when", text: when(it.date) }), it.text]);
+      })));
+    });
+  }).catch(function (e) { c.removeAttribute("aria-busy"); toast(e.message, true); });
+}
+
 function showPanel(id, focus) {
   rightView = "panel";
+  markLeft();
   var c = document.getElementById("right");
+  function head(text) {
+    var title = el("h3", { text: text, tabIndex: -1 });
+    c.appendChild(el("div", { className: "panel-head" }, [title, btn(L.close, function () { select(null); })]));
+    return title;
+  }
+  // The head shows at once, so the click answers before the page arrives
+  c.textContent = "";
+  c.setAttribute("aria-busy", "true");
+  var first = head(nameOf(id));
+  c.appendChild(el("p", { className: "more", text: L.loading }));
+  if (focus) first.focus();
   api("GET", "/api/page?path=" + encodeURIComponent(id)).then(function (p) {
     if (sel !== id) return;
+    var had = document.activeElement === first;
+    known[id] = p.title;
+    Object.keys(p.names || {}).forEach(function (k) { known[k] = p.names[k]; });
     c.textContent = "";
-    var title = el("h3", { text: p.title, tabIndex: -1 });
-    c.appendChild(el("div", { className: "panel-head" }, [title, btn(L.close, function () { select(null); })]));
-    c.appendChild(el("div", { className: "meta", text: [L.kindOf[p.kind] + (p.type && p.type !== p.kind ? " (" + p.type + ")" : ""), p.created && L.created(when(p.created)), p.updated && L.updated(when(p.updated))].filter(Boolean).join(", ") }));
+    c.removeAttribute("aria-busy");
+    var title = head(p.title);
+    var type = p.type && L.types[p.type] ? " (" + L.types[p.type] + ")" : "";
+    c.appendChild(el("div", { className: "meta", text: [L.kindOf[p.kind] + type, p.created && L.created(when(p.created)), p.updated && L.updated(when(p.updated))].filter(Boolean).join(", ") }));
+    var acts = [];
+    if (trail.length) acts.push(btn(L.back, function () { select(trail.pop(), true); }));
+    else if (listBack) acts.push(btn(L.back, function () { var v = listBack; select(null); showEntries(v.slice(5), true); }));
+    acts.push(btn(L.openFile, function () { api("POST", "/api/open-page", { path: id }).catch(function (e) { toast(e.message, true); }); }, true));
+    c.appendChild(el("div", { className: "acts" }, acts));
     c.appendChild(el("div", { className: "file", text: p.path }));
     [[L.linksOut, p.out], [L.linksIn, p.in]].forEach(function (r) {
       c.appendChild(el("h2", { text: r[0] }));
@@ -877,19 +1037,23 @@ function showPanel(id, focus) {
       }));
       c.appendChild(box);
     });
-    c.appendChild(el("div", { className: "acts" }, [btn(L.openFile, function () { api("POST", "/api/open-page", { path: id }).catch(function (e) { toast(e.message, true); }); }, true)]));
-    if (focus) title.focus();
-  }).catch(function (e) { toast(e.message, true); });
+    if (had) title.focus();
+    caption();
+  }).catch(function (e) { c.removeAttribute("aria-busy"); toast(e.message, true); });
 }
 
-function select(id) {
-  if (id && !sel) opener = document.activeElement;
+// fromBack: the Back button, which must not add the page it leaves to the trail again.
+// from: the list the page was opened from, so Back can return to it
+function select(id, fromBack, from) {
+  if (id && !sel) { opener = document.activeElement; listBack = from || null; }
+  if (id && sel && sel !== id && !fromBack) trail.push(sel);
+  if (!id) { trail = []; listBack = null; }
   sel = id;
   if (id) { cursor = id; showPanel(id, true); if (mode === "nearby") renderGraph(); else { caption(); redraw(); fit(id); } }
   else {
     rightView = "activity";
     renderRight();
-    if (mode === "nearby") renderGraph(); else { caption(); redraw(); }
+    if (mode === "nearby") renderGraph(); else { caption(); redraw(); fit(null); }
     if (opener && document.contains(opener)) opener.focus();
     opener = null;
   }
@@ -904,20 +1068,34 @@ function renderModes() {
   });
   var lg = document.getElementById("legend");
   lg.textContent = "";
-  ["memory", "wiki", "journal", "raw"].forEach(function (k) {
-    if (O.nodes.some(function (n) { return n.kind === k; })) lg.appendChild(el("span", null, [el("i", { style: "background:var(--k-" + k + ")" }), L.kinds[k]]));
+  lg.setAttribute("role", "group");
+  lg.setAttribute("aria-label", L.legendLabel);
+  var kinds = ["memory", "wiki", "journal", "raw", "other"].filter(function (k) { return O.nodes.some(function (n) { return n.kind === k; }); });
+  kinds.forEach(function (k) {
+    lg.appendChild(el("button", { type: "button", "aria-pressed": hidden[k] ? "false" : "true", on: { click: function () {
+      // One kind always stays, or the graph would be empty
+      if (!hidden[k] && !kinds.some(function (x) { return x !== k && !hidden[x]; })) return;
+      hidden[k] = !hidden[k];
+      renderModes();
+      renderGraph();
+      var again = lg.querySelectorAll("button")[kinds.indexOf(k)];
+      if (again) again.focus();
+    } } }, [el("i", { style: "background:var(--k-" + k + ")" }), L.kinds[k]]));
   });
 }
 
 // Which pages the current mode shows
-function centre() { return sel || cursor || O.last || (O.nodes[0] && O.nodes[0].id); }
+// The first of the open page, the keyboard's page and the last change that the graph can show
+function centre() {
+  return [sel, cursor, O.last].filter(function (x) { return x && nodes[x]; })[0] || (O.nodes[0] && O.nodes[0].id);
+}
 function visible() {
-  if (mode !== "nearby") return O.nodes;
+  if (mode !== "nearby") return O.nodes.filter(function (n) { return !hidden[n.kind]; });
   var center = centre();
   var keep = {};
   keep[center] = true;
   O.edges.forEach(function (e) { if (e[0] === center) keep[e[1]] = true; if (e[1] === center) keep[e[0]] = true; });
-  return O.nodes.filter(function (n) { return keep[n.id]; });
+  return O.nodes.filter(function (n) { return keep[n.id] && (n.id === center || !hidden[n.kind]); });
 }
 
 function neighbours(id) {
@@ -953,9 +1131,12 @@ function renderGraph() {
   if (mode === "list") {
     graph.className = "hidden";
     list.className = "list";
+    shownMode = "list";
     renderList();
     return;
   }
+  var modeChanged = shownMode !== mode;
+  shownMode = mode;
   list.className = "list hidden";
   graph.className = "";
   fitBtn.className = "btn fit";
@@ -970,7 +1151,12 @@ function renderGraph() {
   if (!G) makeGraph(graph);
   // Same pages and links as last time (back on the window, after a dismiss): leave the graph as the person left it
   var shape = mode + "|" + data.nodes.map(function (n) { return n.id; }).join(",") + "|" + data.links.map(function (l) { return l.source + ">" + l.target; }).join(",");
-  if (shape === lastShape) { redraw(); return; }
+  if (shape === lastShape) {
+    redraw();
+    // Back from the list or the settings: the view may still be zoomed on a fragment
+    if (modeChanged) setTimeout(function () { fit(mode === "overview" ? sel : null); }, 30);
+    return;
+  }
   // Fit the view only when what is shown changes on purpose: first open, or another mode or centre
   if (lastShape === null || shape.split("|")[0] !== lastShape.split("|")[0] || mode === "nearby") fitSoon = true;
   lastShape = shape;
@@ -985,10 +1171,26 @@ var inGraph = {};      // ids the graph shows right now
 var keyNav = false;    // the last input came from the keyboard, not the mouse
 
 function caption() {
-  var s = mode === "overview" ? sel : null;
-  document.getElementById("caption").textContent = mode === "nearby" ? L.showing.near(nameOf(centre()))
+  var s = mode === "overview" ? sel : null, all = O.nodes.length, q = document.getElementById("search").value.trim().toLowerCase();
+  var n = mode === "list" ? O.nodes.filter(function (x) { return !hidden[x.kind] && matches(x, q); }).length : visible().length;
+  var c = document.getElementById("caption");
+  c.textContent = mode === "nearby"
+    ? (sel && !nodes[sel] ? L.showing.nearOut(nameOf(sel), nameOf(centre())) : L.showing.near(nameOf(centre())))
     : s ? (inGraph[s] ? L.showing.sel(nameOf(s), neighbours(s).length) : L.showing.out(nameOf(s)))
-    : L.showing.all(O.nodes.length);
+    : n === all ? L.showing.all(all) : L.showing.some(n, all);
+  // How to read the graph, until a page is open
+  if (mode === "overview" && !s) c.appendChild(el("span", { className: "help", text: L.graphHelp }));
+}
+
+// Long titles keep their start; imported sources named "Tool folder / part" keep the part that tells them apart
+function short(t) {
+  if (t.length <= 22) return t;
+  var i = t.lastIndexOf(" / ");
+  if (i > 0) {
+    var mid = t.split(" ")[0] + " \u2026" + t.slice(i);
+    return mid.length <= 34 ? mid : "\u2026" + t.slice(i + 1, i + 30);
+  }
+  return t.slice(0, 21).trim() + "\u2026";
 }
 
 // What the graph highlights: the page under the mouse, the open page, or the keyboard's page while the graph
@@ -1011,16 +1213,19 @@ function fit(id) {
 // Labels go on top of every point, most linked first, and only where they do not cover another label
 function drawLabels(ctx, scale) {
   var f = lit(), near = f ? neighbours(f).concat([f]) : null, w = G.width(), boxes = [], bg = css("--bg"), ink = css("--ink");
-  var list = G.graphData().nodes.filter(function (n) { return n.x !== undefined && (!near || near.indexOf(n.id) >= 0); });
+  // Sources show their name only under the mouse or next to the page in focus
+  var list = G.graphData().nodes.filter(function (n) { return n.x !== undefined && (near ? near.indexOf(n.id) >= 0 : n.kind !== "raw"); });
   list.sort(function (a, b) { return (b.id === f) - (a.id === f) || (b.links || 0) - (a.links || 0); });
   ctx.textBaseline = "middle";
   ctx.lineJoin = "round";
   list.forEach(function (n) {
-    var t = n.title || n.name, full = n.id === f, text = full || t.length <= 22 ? t : t.slice(0, 21).trim() + "\u2026";
+    var t = n.title || n.name, full = n.id === f, text = full ? t : short(t);
     ctx.font = (full ? "600 " : "") + 12 / scale + "px system-ui, sans-serif";
     var tw = ctx.measureText(text).width, r = radius(n, scale), gap = 6 / scale, h = 15 / scale, x = n.x + r + gap;
     // Near the right edge the label goes left of its point, so the column does not cut it
     if (G.graph2ScreenCoords(x + tw, n.y).x > w - 8) x = n.x - r - gap - tw;
+    // A long name too wide for either side starts at the left edge instead of leaving the view
+    if (G.graph2ScreenCoords(x, n.y).x < 8) x = G.screen2GraphCoords(8, 0).x;
     var b = [x - 3 / scale, n.y - h / 2, x + tw + 3 / scale, n.y + h / 2];
     if (!full && boxes.some(function (o) { return b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]; })) return;
     boxes.push(b);
@@ -1068,7 +1273,15 @@ function makeGraph(box) {
   // Unlinked pages push each other less, so they gather near the rest instead of a wide ring
   G.d3Force("charge").strength(function (n) { return n.links ? -90 : -30; });
   if (still) G.warmupTicks(200).cooldownTicks(0);
-  new ResizeObserver(function () { if (G && box.clientWidth) G.width(box.clientWidth).height(box.clientHeight); }).observe(box);
+  // A new window size refits once it settles, so the view never stays cut off
+  var settle = null;
+  new ResizeObserver(function () {
+    if (!G || !box.clientWidth || (box.clientWidth === G.width() && box.clientHeight === G.height())) return;
+    G.width(box.clientWidth).height(box.clientHeight);
+    clearTimeout(settle);
+    // force-graph sleeps once still: without the nudge the canvas keeps the old picture
+    settle = setTimeout(function () { fit(mode === "overview" ? sel : null); redraw(); }, 200);
+  }).observe(box);
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", function () { colors = {}; redraw(); });
   box.addEventListener("pointerleave", function () { if (hover) { hover = null; redraw(); } });
   // Double click on empty space fits the view
@@ -1093,8 +1306,9 @@ function renderList() {
   var list = document.getElementById("list");
   var q = document.getElementById("search").value.trim().toLowerCase();
   list.textContent = "";
+  caption();
   O.nodes.slice().sort(function (a, b) { return a.title.localeCompare(b.title); })
-    .filter(function (n) { return matches(n, q); })
+    .filter(function (n) { return !hidden[n.kind] && matches(n, q); })
     .forEach(function (n) {
       list.appendChild(el("button", { type: "button", on: { click: function () { select(n.id); } } }, [el("span", { className: "dot", style: "--k:var(--k-" + n.kind + ")" }), n.title]));
     });
@@ -1128,28 +1342,60 @@ document.addEventListener("pointerdown", function () { keyNav = false; }, true);
 document.getElementById("fit").addEventListener("click", function () { fit(null); });
 document.getElementById("stage").addEventListener("blur", redraw);
 
-// Search: names that match, Enter or a click picks one
+// Search: names that match; arrows move through them, Enter or a click picks one (ARIA combobox)
 (function () {
   var input = document.getElementById("search");
   var box = document.getElementById("results");
-  function hits() {
-    var q = input.value.trim().toLowerCase();
-    return q && O ? O.nodes.filter(function (n) { return matches(n, q); }).slice(0, 8) : [];
+  var found = [], at = 0;
+  function close() {
+    box.className = "results hidden";
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
   }
-  function pick(id) { input.value = ""; box.className = "results hidden"; if (mode === "list") renderList(); select(id); }
+  function mark() {
+    [].forEach.call(box.querySelectorAll("[role=option]"), function (o, i) {
+      o.className = i === at ? "on" : "";
+      o.setAttribute("aria-selected", i === at ? "true" : "false");
+      if (i === at) { input.setAttribute("aria-activedescendant", o.id); o.scrollIntoView({ block: "nearest" }); }
+    });
+  }
+  function pick(id) { input.value = ""; close(); if (mode === "list") renderList(); select(id); }
   input.addEventListener("input", function () {
-    if (mode === "list") { renderList(); box.className = "results hidden"; return; }
-    var h = hits();
+    if (mode === "list") { renderList(); close(); return; }
+    var q = input.value.trim().toLowerCase();
+    // Titles that start with the words come first, shortest first
+    var starts = function (n) { return n.title.toLowerCase().indexOf(q) === 0 ? 0 : 1; };
+    found = q && O ? O.nodes.filter(function (n) { return matches(n, q); })
+      .sort(function (a, b) { return starts(a) - starts(b) || a.title.length - b.title.length; }).slice(0, 8) : [];
+    at = 0;
     box.textContent = "";
-    h.forEach(function (n, i) { box.appendChild(el("button", { type: "button", className: i ? "" : "on", text: n.title, on: { mousedown: function (e) { e.preventDefault(); pick(n.id); } } })); });
-    box.className = h.length ? "results" : "results hidden";
+    if (!q) return close();
+    found.forEach(function (n, i) {
+      box.appendChild(el("div", { id: "hit-" + i, role: "option", text: n.title, on: { mousedown: function (e) { e.preventDefault(); pick(n.id); } } }));
+    });
+    if (!found.length) box.appendChild(el("p", { text: L.noResults }));
+    box.className = "results";
+    input.setAttribute("aria-expanded", found.length ? "true" : "false");
+    if (found.length) mark(); else input.removeAttribute("aria-activedescendant");
   });
   input.addEventListener("keydown", function (e) {
-    if (e.key === "Enter") { var h = hits(); if (h.length) pick(h[0].id); }
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && found.length && box.className === "results") {
+      e.preventDefault();
+      at = (at + (e.key === "ArrowDown" ? 1 : found.length - 1)) % found.length;
+      mark();
+    }
+    if (e.key === "Enter" && found.length && box.className === "results") pick(found[at].id);
+    // In the list the matches are the rows below, so Enter opens the first
+    else if (e.key === "Enter" && mode === "list" && O) {
+      var q = input.value.trim().toLowerCase();
+      var first = q && O.nodes.filter(function (n) { return matches(n, q) && !hidden[n.kind]; })[0];
+      if (first) pick(first.id);
+    }
     // Esc here only clears the search: the open page stays open
-    if (e.key === "Escape") { e.stopPropagation(); input.value = ""; box.className = "results hidden"; if (mode === "list") renderList(); }
+    if (e.key === "Escape") { e.stopPropagation(); input.value = ""; found = []; close(); if (mode === "list") renderList(); }
   });
-  input.addEventListener("blur", function () { box.className = "results hidden"; });
+  input.addEventListener("blur", close);
+  input.addEventListener("focus", function () { if (input.value.trim() && mode !== "list") input.dispatchEvent(new Event("input")); });
 })();
 
 document.getElementById("to-settings").addEventListener("click", function () { location.hash = "settings"; });

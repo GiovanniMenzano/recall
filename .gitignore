@@ -2,3 +2,13 @@ node_modules/
 dist/
 *.log
 build/
+
+# Scratch from AI work sessions: brainstorm comps, research notes and reports
+.superpowers/
+research_notes/
+reports/
+
+# Working files of the AI design and planning skills
+.impeccable/
+PRODUCT.md
+docs/superpowers/

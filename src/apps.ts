@@ -1,6 +1,7 @@
 // The AI apps Recall can register itself in, and where each keeps its list of MCP servers on
 // Windows, macOS and Linux. Claude Desktop is missing on purpose: it installs Recall from the .mcpb
 // package, and its config file also holds the app's own settings, so we never edit it
+import { execFile } from "node:child_process";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -67,6 +68,34 @@ async function exists(p: string): Promise<boolean> {
     () => true,
     () => false,
   );
+}
+
+// Claude, read only: Recall shows whether it is connected and never writes these files
+export function claudeApps(home = os.homedir()): App[] {
+  const desk = path.join(appData(), "Claude");
+  return [
+    { id: "claude-code", name: "Claude Code", dir: path.join(home, ".claude"), file: path.join(home, ".claude.json"), format: "json", key: "mcpServers" },
+    { id: "claude-desktop", name: "Claude Desktop", dir: desk, file: path.join(desk, "claude_desktop_config.json"), format: "json", key: "mcpServers" },
+  ];
+}
+
+// shortcut: matches the extension folder by a name ending in recall, check it if Claude Desktop renames them
+async function hasExtension(app: App): Promise<boolean> {
+  const names = await fs.readdir(path.join(app.dir, "Claude Extensions")).catch(() => [] as string[]);
+  return names.some((n) => /(^|[.])recall$/i.test(n));
+}
+
+// Claude Code's own command. Recall connects through it, so only Claude Code writes its settings.
+// shortcut: looks for claude.exe on PATH and in ~/.local/bin; npm's claude.cmd needs a shell, add it if people ask
+export async function findClaude(home = os.homedir()): Promise<((args: string[]) => Promise<unknown>) | null> {
+  const name = process.platform === "win32" ? "claude.exe" : "claude";
+  for (const dir of [...(process.env.PATH ?? "").split(path.delimiter), path.join(home, ".local", "bin")]) {
+    const file = dir && path.join(dir, name);
+    if (file && (await exists(file))) {
+      return (args) => new Promise((ok, fail) => execFile(file, args, { timeout: 60_000, windowsHide: true }, (e, _out, err) => (e ? fail(new Error(err.trim() || e.message)) : ok(null))));
+    }
+  }
+  return null;
 }
 
 export async function installedApps(apps = knownApps()): Promise<App[]> {
@@ -153,6 +182,7 @@ export async function configure(app: App, launch: Launch | null): Promise<Outcom
 
 // Is Recall already in this app's config? Used by the dashboard to show the state of each app
 export async function isConnected(app: App): Promise<boolean> {
+  if (app.id === "claude-desktop" && (await hasExtension(app))) return true;
   const text = (await exists(app.file)) ? await fs.readFile(app.file, "utf8") : "";
   if (app.format === "toml") return hasToml(text);
   try {

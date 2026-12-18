@@ -13,7 +13,7 @@ export interface Overview {
   nodes: Node[];
   edges: Array<[string, string]>;
   counts: { pages: number; decisions: number; ideas: number; todos: number };
-  topics: Array<{ name: string; pages: number }>;
+  topics: Array<{ name: string; title: string; page?: string; pages: number }>;
   recent: Change[];
   problems: Issue[];
   last?: string;
@@ -21,6 +21,8 @@ export interface Overview {
 export interface PageInfo {
   path: string; name: string; title: string; kind: PageKind; type?: string; created?: string; updated?: string;
   out: string[]; in: string[]; excerpt: string;
+  // Titles of the linked pages, also of those the graph leaves out
+  names: Record<string, string>;
 }
 
 const LOG_LINE = /^- (\d{4}-\d{2}-\d{2}) \[([^\]]+)\] ([^:]+): .*?(?:-> \[\[([^\]]+)\]\])?$/;
@@ -32,14 +34,14 @@ function kindOf(rel: string): PageKind {
 
 // The index links to everything and the log is history: as nodes they would only hide the real shape.
 // The other top files are rules for the AIs, not memory
-function inGraph(p: Page): boolean {
+export function inGraph(p: Page): boolean {
   return !TOP_FILES.includes(p.path);
 }
 
-// Link and emphasis marks out of a heading: [[page|text]] reads as text, **word** as word
+// Link and emphasis marks out of a line: [[page|text]] reads as text, **word** as word; twice for **`nested`** marks
 function plain(s: string): string {
   return s.replace(/\[\[[^\]|]+\|([^\]]+)\]\]/g, "$1").replace(/\[\[([^\]]+)\]\]/g, "$1").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/(\*\*|__|\*|`)(.+?)\1/g, "$2").replace(/\s+/g, " ").trim();
+    .replace(/(\*\*|__|\*|`)(.+?)\1/g, "$2").replace(/(\*\*|__|\*|`)(.+?)\1/g, "$2").replace(/\s+/g, " ").trim();
 }
 
 // What a person reads instead of the file name: the title field, else the first heading, else the
@@ -63,15 +65,33 @@ function byName(pages: Page[]): Map<string, string> {
 }
 
 // Decisions on <topic>-decisions pages sit under the page title, with no Decisions heading
-function decisionCount(pages: Page[], opts: Options): number {
-  let n = openEntries(pages, "decision", opts.lang).length;
+// Decisions also live in topic decision pages, without a heading
+function decisions(pages: Page[], opts: Options): Array<{ page: Page; line: string }> {
+  const out = openEntries(pages, "decision", opts.lang);
   for (const p of pages.filter((p) => isKnowledge(p) && p.name.endsWith("-decisions") && p.path !== "memory/decisions.md")) {
     const doc = new Doc(p.text);
     doc.lines.forEach((line, i) => {
-      if (i >= doc.bodyStart && isOpenBullet(line) && doc.sectionKindOf(i, opts.lang) === null) n++;
+      if (i >= doc.bodyStart && isOpenBullet(line) && doc.sectionKindOf(i, opts.lang) === null) out.push({ page: p, line: line.trim() });
     });
   }
-  return n;
+  return out;
+}
+
+export type EntryKind = "decision" | "idea" | "todo";
+export interface EntryGroup { path: string; title: string; items: Array<{ date?: string; text: string }> }
+
+// The open entries of one kind, by page (fullest first), newest first, as plain text
+export async function entries(kb: Kb, kind: EntryKind, opts: Options): Promise<EntryGroup[]> {
+  const pages = await kb.pages();
+  const found = kind === "decision" ? decisions(pages, opts) : openEntries(pages, kind, opts.lang);
+  const groups = new Map<string, EntryGroup>();
+  for (const { page, line } of found) {
+    const m = /^[-*]\s+\*\*(\d{4}-\d{2}-\d{2})\*\*:?\s*(.*)$/.exec(line);
+    const g = groups.get(page.path) ?? { path: page.path, title: titleOf(page), items: [] };
+    g.items.unshift(m ? { date: m[1], text: plain(m[2]) } : { text: plain(line.replace(/^[-*]\s+/, "")) });
+    groups.set(page.path, g);
+  }
+  return [...groups.values()].sort((a, b) => b.items.length - a.items.length || a.title.localeCompare(b.title));
 }
 
 export async function overview(kb: Kb, opts: Options): Promise<Overview> {
@@ -106,7 +126,10 @@ export async function overview(kb: Kb, opts: Options): Promise<Overview> {
 
   const topicCount = new Map<string, number>();
   for (const n of nodes) if (n.topic) topicCount.set(n.topic, (topicCount.get(n.topic) ?? 0) + 1);
-  const topics = [...topicCount].map(([name, n]) => ({ name, pages: n })).sort((a, b) => b.pages - a.pages || a.name.localeCompare(b.name));
+  const topics = [...topicCount].map(([name, n]) => {
+    const main = nodes.find((x) => x.id === `wiki/${name}/${name}.md`);
+    return { name, title: main?.title ?? name, page: main?.id, pages: n };
+  }).sort((a, b) => b.pages - a.pages || a.title.localeCompare(b.title));
 
   // The log grows at the end, so the newest lines are the last ones
   const log = pages.find((p) => p.path === "log.md")?.text ?? "";
@@ -127,7 +150,7 @@ export async function overview(kb: Kb, opts: Options): Promise<Overview> {
     edges,
     counts: {
       pages: nodes.length,
-      decisions: decisionCount(pages, opts),
+      decisions: decisions(pages, opts).length,
       ideas: openEntries(pages, "idea", opts.lang).length,
       todos: openEntries(pages, "todo", opts.lang).length,
     },
@@ -144,7 +167,15 @@ export async function pageInfo(kb: Kb, rel: string): Promise<PageInfo | null> {
   const p = pages.find((x) => x.path === rel);
   if (!p) return null;
   const names = byName(pages);
-  const excerpt = p.body.split("\n").filter((l) => !/^#{1,6}\s/.test(l)).join("\n").trim().slice(0, 400);
+  const titles = new Map(pages.map((x) => [x.path, titleOf(x)]));
+  const out = [...new Set(p.links.map((l) => names.get(l)).filter((x): x is string => !!x && x !== p.path))];
+  const inbound = kb.backlinks(p.name, pages).map((b) => b.path);
+  // Plain text a person reads: no headings, no struck-out entries, links shown by their page title
+  const text = p.body.split("\n")
+    .filter((l) => !/^#{1,6}\s/.test(l) && !/^\s*[-*]\s+~~/.test(l))
+    .map((l) => plain(l.replace(/\[\[([^\]|#]+)(#[^\]|]*)?\]\]/g, (m, n: string) => titles.get(names.get(n.trim().toLowerCase()) ?? "") ?? n)))
+    .join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  const excerpt = text.length <= 400 ? text : text.slice(0, text.lastIndexOf(" ", 400)).trimEnd() + "\u2026";
   return {
     path: p.path,
     name: p.name,
@@ -153,8 +184,9 @@ export async function pageInfo(kb: Kb, rel: string): Promise<PageInfo | null> {
     type: str(p.data.type),
     created: str(p.data.created),
     updated: str(p.data.updated),
-    out: [...new Set(p.links.map((l) => names.get(l)).filter((x): x is string => !!x && x !== p.path))],
-    in: kb.backlinks(p.name, pages).map((b) => b.path),
+    out,
+    in: inbound,
     excerpt,
+    names: Object.fromEntries([...out, ...inbound].map((x) => [x, titles.get(x)!])),
   };
 }
