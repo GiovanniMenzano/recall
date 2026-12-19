@@ -254,6 +254,13 @@ export async function checkpoint(kb: Kb, args: CheckpointArgs, opts: Options): P
   }
 
   await kb.appendLog(args.agent ?? "ai", "edit", `checkpoint -> [[${day}]]`);
+  // Open items in the journal cannot be ticked off, to-dos can
+  if (args.open?.length) {
+    notes.push(
+      `Still open: ${args.open.map(oneLine).join("; ")}. Save each real task that is not a to-do yet with remember, kind "todo", ` +
+        "in its topic, so it can be closed later.",
+    );
+  }
   notes.push(
     "Next: if the user stated preferences, decisions or facts in this session that you have not saved with remember, " +
       "list them in ONE short question and save the ones they confirm. If there is nothing new, ask nothing.",

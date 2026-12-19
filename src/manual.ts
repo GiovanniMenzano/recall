@@ -33,7 +33,7 @@ This is the user's long-term memory. Nothing is forgotten: every entry has a kin
 - Recall keeps index.md and log.md: new pages are added to the index for you.
 
 ### At the end of a session, or after important work
-Call checkpoint: what was done, what was decided, what is still open, and which to-dos are finished. Then, only if the user said something worth keeping that you have not saved, ask once, in a single question, which of those facts to keep. If there is nothing new, ask nothing.
+Call checkpoint: what was done, what was decided, what is still open, and which to-dos are finished. Save real tasks as to-dos with remember too: the journal is only the story, to-dos can be closed. Then, only if the user said something worth keeping that you have not saved, ask once, in a single question, which of those facts to keep. If there is nothing new, ask nothing.
 
 ### Read before you answer
 - About the user, their topics or the past: search, then read. Cite the pages you used. Do not answer from your own memory.

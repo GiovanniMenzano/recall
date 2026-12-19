@@ -112,11 +112,11 @@ export function createServer(storage: Storage | string, opts: Options): McpServe
       description:
         "Write today's journal entry. Call it at the end of a session or after important work: what was done, what was decided, " +
         "what is still open, which to-dos are finished. The journal lets you answer 'what did we do last week?'. " +
-        "Decisions you list here are only the story: save each one with remember too.",
+        "Decisions and tasks you list here are only the story: save each decision with remember too, and each real task as a to-do, so it can be closed.",
       inputSchema: {
         summary: z.string().describe("What happened in this session, a few sentences in the user's language."),
         decided: z.array(z.string()).optional().describe("Decisions taken in this session, one per item."),
-        open: z.array(z.string()).optional().describe("What is still open or left to do."),
+        open: z.array(z.string()).optional().describe("Where the work was left, for the next session. Real tasks also go in remember as to-dos."),
         done: z.array(z.string()).optional().describe("Quoted pieces of existing to-dos that are now finished: they get struck through as done."),
         agent: AGENT,
       },

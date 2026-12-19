@@ -57,8 +57,9 @@ export async function orient(kb: Kb, opts: Options): Promise<string> {
     out.push(`## Open to-dos${todos.length > 30 ? ` (30 of ${todos.length})` : ""}\n${shown.join("\n")}`);
   }
 
-  // The last three days of the journal tell the model where things were left
-  const journal = pages.filter((p) => p.path.startsWith("journal/")).sort((a, b) => b.name.localeCompare(a.name)).slice(0, 3);
+  // The last three days of the journal tell the model where things were left; older days would read as current
+  const since = Date.now() - 14 * 864e5;
+  const journal = pages.filter((p) => p.path.startsWith("journal/") && Date.parse(p.name) >= since).sort((a, b) => b.name.localeCompare(a.name)).slice(0, 3);
   if (journal.length) {
     out.push(`## Recent journal\n${journal.map((p) => `### ${p.name}\n${p.body.trim().replace(/^#\s.*\n?/, "").trim()}`).join("\n\n")}`);
   }

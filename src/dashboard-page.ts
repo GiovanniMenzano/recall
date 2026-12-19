@@ -1037,7 +1037,7 @@ var known = {};        // titles of pages the graph leaves out (index, log), lea
 var listBack = null;    // the list a page was opened from, for Back when the trail is empty
 var allTopics = false; // the topics list is open past the first five
 var trail = [];        // pages opened before this one in the panel, for Back
-var hidden = {};       // kinds the legend hides; all shown on every load
+var hidden = { journal: true }; // kinds the legend hides; the journal starts hidden, one lone point per day
 var shownMode = null;  // the mode the graph last drew, to refit when it changes
 
 // Colors are read once per frame: the graph asks for them for every point
@@ -1305,6 +1305,7 @@ function renderModes() {
   lg.setAttribute("role", "group");
   lg.setAttribute("aria-label", L.legendLabel);
   var kinds = ["memory", "wiki", "journal", "raw", "other"].filter(function (k) { return O.nodes.some(function (n) { return n.kind === k; }); });
+  if (!kinds.some(function (k) { return !hidden[k]; })) hidden = {};
   kinds.forEach(function (k) {
     lg.appendChild(el("button", { type: "button", "aria-pressed": hidden[k] ? "false" : "true", on: { click: function () {
       // One kind always stays, or the graph would be empty

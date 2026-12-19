@@ -260,6 +260,8 @@ describe("checkpoint", () => {
     expect(j).toMatch(new RegExp(`type: journal[\\s\\S]*# ${today()}\\n\\n## \\d\\d:\\d\\d \\(test\\)\\n\\nPlanned the week\\.\\n\\n### Decided\\n- Gym on Mondays\\n\\n### Open\\n- Buy shoes\\n$`));
     expect(await get("memory/todo.md")).toContain(`~~**${today()}**: Book the dentist.~~ *(done on ${today()})*`);
     expect(out).toContain("ONE short question");
+    expect(out).toContain("Buy shoes");
+    expect(out).toContain('kind "todo"');
     await checkpoint(kb, { summary: "Second session." }, EN);
     expect((await get(`journal/${today()}.md`)).match(/^## /gm)).toHaveLength(2);
   });
@@ -267,6 +269,7 @@ describe("checkpoint", () => {
   it("reports to-dos it cannot find without failing", async () => {
     const out = await checkpoint(kb, { summary: "x", done: ["nothing like this"] }, EN);
     expect(out).toContain("no open to-do contains it");
+    expect(out).not.toContain('kind "todo"');
   });
 });
 
@@ -288,6 +291,14 @@ describe("orient extras", () => {
     expect(out).toContain("## How to use this memory");
     expect(out).toMatch(/## Open to-dos\n- \[\[home\]\] \*\*[\d-]+\*\*: Fix the tap\./);
     expect(out).toContain("Talked about the house.");
+  });
+
+  it("leaves out journal days older than two weeks", async () => {
+    await put("journal/2020-01-01.md", "---\ntype: journal\ndate: 2020-01-01\n---\n\n# 2020-01-01\n\nAn old day.\n");
+    await checkpoint(kb, { summary: "A day of this week." }, EN);
+    const out = await orient(kb, EN);
+    expect(out).toContain("A day of this week.");
+    expect(out).not.toContain("An old day.");
   });
 });
 
