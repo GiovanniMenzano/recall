@@ -207,15 +207,31 @@ async function openPage(d: Dashboard, rel: unknown) {
 
 // One dismiss at a time: two quick clicks on one page would each rewrite the old text and lose the other
 let dismissing: Promise<unknown> = Promise.resolve();
-function dismiss(d: Dashboard, rel: unknown, ok: unknown) {
-  const run = dismissing.then(() => dismissOne(d, rel, ok));
+function queue<T>(job: () => Promise<T>): Promise<T> {
+  const run = dismissing.then(job);
   dismissing = run.catch(() => {});
   return run;
+}
+const dismiss = (d: Dashboard, rel: unknown, ok: unknown) => queue(() => dismissOne(d, rel, ok));
+
+// The page before and after the last dismiss, for Undo; lost when Recall restarts, like the toast that offers it
+const undos = new Map<string, { before: string; after: string }>();
+
+async function undismiss(d: Dashboard, rel: unknown) {
+  const { kb, dir, page: p } = await page(d, rel);
+  const key = `${dir}\n${p.path}`;
+  const u = undos.get(key);
+  if (!u) throw new Error("Nothing to undo on this page.");
+  if (p.text !== u.after) throw new Error("The page changed after that, so it cannot be undone.");
+  undos.delete(key);
+  await kb.writeAtomic(p.path, u.before);
+  await kb.appendLog("dashboard", "edit", `undid a dismiss -> [[${p.name}]]`);
+  return { done: true };
 }
 
 // "Not a secret", "It's fine" and "Still true": only for a problem lint reports right now on that page
 async function dismissOne(d: Dashboard, rel: unknown, ok: unknown) {
-  const { kb, lang, page: p } = await page(d, rel);
+  const { kb, dir, lang, page: p } = await page(d, rel);
   // Only problems that carry an ok token can be dismissed: without this, undefined would match the others
   if (typeof ok !== "string" || !ok) throw new Error("That problem is not on this page.");
   if (!p.hasFrontmatter || p.frontmatterError) throw new Error("Fix the page's header first: it is not valid.");
@@ -226,6 +242,7 @@ async function dismissOne(d: Dashboard, rel: unknown, ok: unknown) {
   // A hand-written ok list over several lines would be cut by the one-line rewrite: refuse instead of breaking the page
   if (parseFrontmatter(next).error) throw new Error("Could not update the page's header: edit its ok field by hand.");
   await kb.writeAtomic(p.path, next);
+  undos.set(`${dir}\n${p.path}`, { before: p.text, after: next });
   await kb.appendLog("dashboard", "edit", `dismissed ${issue.kind} -> [[${p.name}]]`);
   return { done: true };
 }
@@ -267,6 +284,10 @@ export async function handleDashboard(req: http.IncomingMessage, res: http.Serve
     if (req.method === "POST" && url.pathname === "/api/dismiss") {
       const b = await body(req);
       return json(res, 200, await track(dismiss(d, b.path, b.ok))), true;
+    }
+    if (req.method === "POST" && url.pathname === "/api/undismiss") {
+      const b = await body(req);
+      return json(res, 200, await track(queue(() => undismiss(d, b.path)))), true;
     }
     if (req.method === "POST" && url.pathname === "/api/settings") {
       const b = await body(req);

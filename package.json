@@ -1,6 +1,6 @@
 {
   "name": "recall-kb",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Recall: a local MCP server that builds and keeps a Markdown knowledge base true over time, for any AI.",
   "license": "Apache-2.0",
   "author": "Giovanni Menzano",
@@ -28,7 +28,8 @@
     "start": "node dist/index.js",
     "pack:mcpb": "node scripts/pack-mcpb.mjs",
     "build:exe": "node scripts/build-exe.mjs",
-    "vendor": "node scripts/vendor-force-graph.mjs"
+    "vendor": "node scripts/vendor-force-graph.mjs",
+    "prepublishOnly": "npm run build"
   },
   "keywords": [
     "mcp",

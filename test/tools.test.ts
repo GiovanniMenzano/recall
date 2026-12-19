@@ -771,6 +771,21 @@ describe("dashboard api", () => {
     expect((await post("/api/dismiss", { path: "wiki/lone/lone.md", ok: "made-up" })).status).toBe(400);
   });
 
+  it("undo puts back what a dismiss changed, only while the page is as the dismiss left it", async () => {
+    const lone = "---\ntype: topic\ntags: []\nsources: []\ncreated: 2026-01-01\nupdated: 2026-01-01\n---\nalone\n";
+    await put("wiki/lone/lone.md", lone);
+    expect((await post("/api/undismiss", { path: "wiki/lone/lone.md" })).status).toBe(400);
+    await post("/api/dismiss", { path: "wiki/lone/lone.md", ok: "orphan" });
+    expect((await post("/api/undismiss", { path: "wiki/lone/lone.md" })).status).toBe(200);
+    expect(await get("wiki/lone/lone.md")).toBe(lone);
+    expect((await get("log.md")).trim().split("\n").pop()).toContain("undid");
+    await post("/api/dismiss", { path: "wiki/lone/lone.md", ok: "orphan" });
+    const edited = (await get("wiki/lone/lone.md")) + "edited by hand\n";
+    await put("wiki/lone/lone.md", edited);
+    expect((await post("/api/undismiss", { path: "wiki/lone/lone.md" })).status).toBe(400);
+    expect(await get("wiki/lone/lone.md")).toBe(edited);
+  });
+
   it("dismiss refuses a page with broken frontmatter", async () => {
     const broken = "---\ntype: [oops\n---\nalone\n";
     await put("wiki/bad/bad.md", broken);

@@ -81,6 +81,8 @@ export const PAGE = `<!doctype html>
   #toast { position:fixed; right:24px; bottom:24px; max-width:420px; padding:12px 16px; border-radius:8px; background:var(--ink); color:var(--bg); box-shadow:var(--shadow); font-size:14px; opacity:0; transform:translateY(8px); transition:opacity .2s ease-out, transform .2s ease-out; pointer-events:none; }
   #toast.show { opacity:1; transform:none; }
   #toast.bad { background:var(--bad); color:#fff; }
+  #toast.show.act { pointer-events:auto; display:flex; align-items:center; gap:14px; }
+  #toast button { font:inherit; font-weight:600; color:inherit; background:none; border:1px solid currentColor; border-radius:6px; padding:3px 10px; cursor:pointer; }
   .hidden { display:none !important; }
   .back { display:block; width:100%; text-align:left; font:inherit; font-size:14px; color:var(--accent); background:none; border:0; border-radius:6px; padding:6px 10px; margin:0 0 12px; cursor:pointer; }
   .back:hover { background:var(--hover); }
@@ -99,7 +101,8 @@ export const PAGE = `<!doctype html>
   #dash > header .upd { font-size:13px; white-space:nowrap; }
   #dash > header .upd:disabled { color:var(--soft); cursor:default; }
   #updbar { position:fixed; top:8px; left:50%; transform:translateX(-50%); z-index:30; display:flex; align-items:center; gap:12px; max-width:calc(100% - 32px); padding:8px 8px 8px 16px; border-radius:8px; background:var(--ink); color:var(--bg); box-shadow:var(--shadow); font-size:14px; }
-  #updbar.bad { background:var(--bad); color:#fff; padding-right:16px; }
+  #updbar.bad, #downbar { background:var(--bad); color:#fff; padding-right:16px; }
+  #downbar { position:fixed; top:8px; left:50%; transform:translateX(-50%); z-index:31; max-width:calc(100% - 32px); padding:8px 16px; border-radius:8px; box-shadow:var(--shadow); font-size:14px; }
   .cols { flex:1; display:grid; grid-template-columns:236px minmax(0,1fr) 300px; min-height:0; }
   .col { background:var(--side); padding:16px 14px; overflow:auto; font-size:14px; }
   .col.left { border-right:1px solid var(--line); }
@@ -129,12 +132,12 @@ export const PAGE = `<!doctype html>
   .dot.off { background:transparent; border:1.5px solid var(--soft); }
   .app.off { color:var(--soft); }
   .stage { position:relative; min-width:0; min-height:0; overflow:hidden; }
-  .stage:focus-visible { outline-offset:-3px; }
+  #graph:focus-visible { outline-offset:-3px; }
   #graph { position:absolute; inset:0; }
-  .top { position:absolute; left:14px; right:14px; top:8px; display:flex; justify-content:space-between; align-items:flex-start; gap:12px; pointer-events:none; }
+  .top { position:absolute; left:14px; right:14px; top:8px; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-start; gap:4px 12px; pointer-events:none; }
   .caption .help { display:block; font-size:12.5px; margin-top:2px; }
-  .caption { flex:1 1 auto; min-width:0; padding-top:4px; color:var(--soft); font-size:13px; text-wrap:pretty; }
-  .legend { flex:none; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:4px; color:var(--soft); font-size:12.5px; }
+  .caption { flex:1 1 240px; min-width:0; padding-top:4px; color:var(--soft); font-size:13px; text-wrap:pretty; }
+  .legend { flex:none; margin-left:auto; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:4px; color:var(--soft); font-size:12.5px; }
   .legend button { pointer-events:auto; font:inherit; color:inherit; background:none; border:0; border-radius:6px; padding:3px 6px; cursor:pointer; }
   .legend button:hover { background:var(--hover); color:var(--ink); }
   .legend button[aria-pressed=false] { text-decoration:line-through; }
@@ -213,8 +216,8 @@ export const PAGE = `<!doctype html>
   </header>
   <div class="cols">
     <div class="col left" id="left"></div>
-    <div class="stage" id="stage" tabindex="0" role="application">
-      <div id="graph"></div>
+    <div class="stage" id="stage">
+      <div id="graph" tabindex="0" role="application"></div>
       <div class="list hidden" id="list"></div>
       <div class="empty hidden" id="empty"></div>
       <div class="top"><div class="caption" id="caption"></div><div class="legend" id="legend"></div></div>
@@ -235,6 +238,7 @@ export const PAGE = `<!doctype html>
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="updbar" class="hidden"></div>
+<div id="downbar" class="hidden" role="alert"></div>
 <script>${FORCE_GRAPH.replace(/<\/script/gi, "<\\/script")}</script>
 <script>
 "use strict";
@@ -246,8 +250,8 @@ var T = {
     welcomeLead: "Recall gives your AI apps a memory that stays on this computer, in a folder of text pages you can open whenever you like.",
     where: "Memory folder",
     whereDesc: "Where Recall keeps the pages. An empty folder, or the folder of an existing memory.",
-    lang: "Language of the pages",
-    langDesc: "The language Recall writes new pages in.",
+    lang: "Recall's language",
+    langDesc: "The language of this dashboard and of the new pages Recall writes.",
     connectThese: "AI apps to connect",
     connectDesc: "Recall adds itself to the settings of these apps, so they can read and write the memory. You can remove it whenever you like.",
     desktopWelcome: "Claude Desktop opens and asks you to confirm the extension.",
@@ -280,7 +284,7 @@ var T = {
     confirm: "Confirm",
     moved: function (n) { return "Memory moved (" + n + " files). Close and reopen your AI apps."; },
     switched: "Folder changed. Close and reopen your AI apps to use it.",
-    langSaved: "Language saved. New pages will be written in it.",
+    langSaved: "Language saved: this dashboard and new pages use it.",
     appsLead: "Connected apps can read and write your memory. After a change, close and reopen the app.",
     connected: "Connected",
     notConnected: "Not connected",
@@ -303,6 +307,7 @@ var T = {
     settings: "Settings file",
     settingsDesc: "Where Recall saves the folder and the language. Every app reads it from here.",
     expired: "This page has expired. Open Recall again to get a new one.",
+    closed: "Recall is closed, so this page cannot change anything. Open Recall again, then reload the page.",
     toSettings: "Settings",
     toDash: "Back to the dashboard",
     search: "Find a page",
@@ -323,9 +328,9 @@ var T = {
     legendLabel: "Show or hide a kind of page",
     types: { project: "project", concept: "concept", person: "person", place: "place", event: "event", index: "index", overview: "overview" },
     fit: "Fit view",
-    kinds: { memory: "Memory", wiki: "Topics", journal: "Journal", raw: "Imported sources", other: "Other" },
+    kinds: { memory: "General", wiki: "Topics", journal: "Journal", raw: "Imported sources", other: "Other" },
     graphHelp: "Each dot is a page, lines are links. Click a dot to open it.",
-    kindOf: { memory: "Memory", wiki: "Topic", journal: "Journal", raw: "Source", other: "Page" },
+    kindOf: { memory: "General", wiki: "Topic", journal: "Journal", raw: "Source", other: "Page" },
     announce: function (name, n) { return name + ", " + (n === 1 ? "1 link" : n + " links"); },
     emptyTitle: "Pages appear here when an AI saves something",
     emptyHow: "Ask one of your AI apps to remember something about you, then come back.",
@@ -351,6 +356,9 @@ var T = {
     issueText: { secret: "This page holds something that looks like a password or a key. Open it and delete it.", "broken-link": function (t) { return "A link points to " + t + ", a page that does not exist."; }, orphan: "No other page links here.", stale: "Not updated for over 6 months: check it is still true.", "old-idea": function (t) { return "An idea waiting for more than 30 days: " + t.replace(/^[^:]*: ([*][*][^*]+[*][*]: )?/, "").replace(/[.]$/, "") + ". Ask an AI to turn it into a decision or a to-do, or to drop it."; }, "to-ingest": "A source not processed yet. Ask an AI to ingest it." },
     dismiss: { secret: "Not a secret", "broken-link": "It's fine", orphan: "It's fine", stale: "Still true" },
     dismissed: "Done. Maintenance will not report it again.",
+    dismissNote: "Recall notes it in the page, so no AI reports it again.",
+    undo: "Undo",
+    undone: "Undone. The page is as it was.",
     graphStart: "Open the graph on",
     graphStartDesc: "What the graph shows when you open the dashboard.",
     startAll: "Overview", startLast: "Last changed page",
@@ -385,8 +393,8 @@ var T = {
     welcomeLead: "Recall dà alle tue app di IA una memoria che resta su questo computer, in una cartella di pagine di testo che puoi aprire quando vuoi.",
     where: "Cartella della memoria",
     whereDesc: "Dove Recall tiene le pagine. Una cartella vuota, o la cartella di una memoria che hai già.",
-    lang: "Lingua delle pagine",
-    langDesc: "La lingua in cui Recall scrive le pagine nuove.",
+    lang: "Lingua di Recall",
+    langDesc: "La lingua di questa dashboard e delle pagine nuove che Recall scrive.",
     connectThese: "App di IA da collegare",
     connectDesc: "Recall si aggiunge alle impostazioni di queste app, così possono leggere e scrivere nella memoria. Puoi toglierla quando vuoi.",
     desktopWelcome: "Si apre Claude Desktop e ti chiede di confermare l'estensione.",
@@ -419,7 +427,7 @@ var T = {
     confirm: "Conferma",
     moved: function (n) { return "Memoria spostata (" + n + " file). Chiudi e riapri le tue app di IA."; },
     switched: "Cartella cambiata. Chiudi e riapri le tue app di IA per usarla.",
-    langSaved: "Lingua salvata. Le pagine nuove saranno scritte in questa lingua.",
+    langSaved: "Lingua salvata: la usano questa dashboard e le pagine nuove.",
     appsLead: "Le app collegate possono leggere e scrivere nella tua memoria. Dopo una modifica, chiudi e riapri l'app.",
     connected: "Collegata",
     notConnected: "Non collegata",
@@ -442,6 +450,7 @@ var T = {
     settings: "File delle impostazioni",
     settingsDesc: "Dove Recall salva la cartella e la lingua. Ogni app lo legge da qui.",
     expired: "Questa pagina è scaduta. Riapri Recall per averne una nuova.",
+    closed: "Recall è chiuso, quindi questa pagina non può cambiare niente. Riapri Recall, poi ricarica la pagina.",
     toSettings: "Impostazioni",
     toDash: "Torna alla dashboard",
     search: "Cerca una pagina",
@@ -462,9 +471,9 @@ var T = {
     legendLabel: "Mostra o nascondi un tipo di pagina",
     types: { project: "progetto", concept: "concetto", person: "persona", place: "luogo", event: "evento", index: "indice", overview: "panoramica" },
     fit: "Adatta la vista",
-    kinds: { memory: "Memoria", wiki: "Argomenti", journal: "Diario", raw: "Fonti importate", other: "Altro" },
+    kinds: { memory: "Generale", wiki: "Argomenti", journal: "Diario", raw: "Fonti importate", other: "Altro" },
     graphHelp: "Ogni punto è una pagina, le linee sono i collegamenti. Clicca un punto per aprirlo.",
-    kindOf: { memory: "Memoria", wiki: "Argomento", journal: "Diario", raw: "Fonte", other: "Pagina" },
+    kindOf: { memory: "Generale", wiki: "Argomento", journal: "Diario", raw: "Fonte", other: "Pagina" },
     announce: function (name, n) { return name + ", " + (n === 1 ? "1 collegamento" : n + " collegamenti"); },
     emptyTitle: "Le pagine compariranno qui quando un'IA salva qualcosa",
     emptyHow: "Chiedi a una delle tue app di IA di ricordare qualcosa su di te, poi torna qui.",
@@ -490,6 +499,9 @@ var T = {
     issueText: { secret: "Questa pagina contiene qualcosa che sembra una password o una chiave. Aprila e cancellala.", "broken-link": function (t) { return "Un collegamento porta a " + t + ", una pagina che non esiste."; }, orphan: "Nessun'altra pagina la collega.", stale: "Non aggiornata da più di 6 mesi: controlla che sia ancora vera.", "old-idea": function (t) { return "Un'idea ferma da più di 30 giorni: " + t.replace(/^[^:]*: ([*][*][^*]+[*][*]: )?/, "").replace(/[.]$/, "") + ". Chiedi a un'IA di trasformarla in decisione o in cosa da fare, oppure di scartarla."; }, "to-ingest": "Una fonte non ancora elaborata. Chiedi a un'IA di elaborarla." },
     dismiss: { secret: "Non è un segreto", "broken-link": "Va bene così", orphan: "Va bene così", stale: "È ancora vera" },
     dismissed: "Fatto. La manutenzione non lo segnalerà più.",
+    dismissNote: "Recall lo annota nella pagina, così nessuna IA lo segnala più.",
+    undo: "Annulla",
+    undone: "Annullato. La pagina è com'era.",
     graphStart: "Apri il grafo su",
     graphStartDesc: "Cosa mostra il grafo quando apri la dashboard.",
     startAll: "Panoramica", startLast: "Ultima pagina modificata",
@@ -544,13 +556,21 @@ function el(tag, props, kids) {
 }
 
 var toastTimer = 0;
-function toast(text, bad) {
+// action: { label, run } adds one button, Undo for example, and keeps the toast longer
+function toast(text, bad, action) {
   var t = document.getElementById("toast");
   t.textContent = text;
-  t.className = "show" + (bad ? " bad" : "");
+  if (action) t.appendChild(el("button", { type: "button", text: action.label, on: { click: function () { t.className = ""; action.run(); } } }));
+  t.className = "show" + (bad ? " bad" : "") + (action ? " act" : "");
   clearTimeout(toastTimer);
   // Long messages stay long enough to read
-  toastTimer = setTimeout(function () { t.className = bad ? "bad" : ""; }, Math.max(bad ? 9000 : 6000, text.length * 60));
+  toastTimer = setTimeout(function () { t.className = bad ? "bad" : ""; }, Math.max(action ? 12000 : bad ? 9000 : 6000, text.length * 60));
+}
+
+// A fixed bar while Recall cannot be reached, gone at the first answer; not during an update's restart
+function down(on) {
+  document.getElementById("downbar").textContent = L.closed;
+  document.getElementById("downbar").className = on && !restartWait ? "" : "hidden";
 }
 
 function api(method, path, data) {
@@ -559,11 +579,17 @@ function api(method, path, data) {
     headers: { "content-type": "application/json", "x-recall-token": token },
     body: data ? JSON.stringify(data) : undefined
   }).then(function (r) {
+    down(false);
     return r.json().then(function (j) {
       if (r.status === 401) throw new Error(L.expired);
       if (!r.ok) throw new Error(j.error || r.statusText);
       return j;
     });
+  }, function () {
+    var e = new Error(L.closed);
+    e.closed = true;
+    down(true);
+    throw e;
   });
 }
 
@@ -879,7 +905,7 @@ function checkNow(button) {
 function applyNow(wait) {
   api("POST", "/api/update/apply", { wait: wait }).then(showUpdate, function (e) {
     // The connection drops when Recall restarts: that is the good case
-    if (e instanceof TypeError) return waitRestart();
+    if (e.closed) return waitRestart();
     toast(U && U.error && U.error.code === "broken" ? L.updBroken : L.updFailed(S.version), true);
     pollUpdate();
   });
@@ -891,7 +917,7 @@ function restartNow() {
   clearInterval(countTimer);
   countTimer = 0;
   api("POST", "/api/update/restart").then(showUpdate, function (e) {
-    if (e instanceof TypeError) return waitRestart();
+    if (e.closed) return waitRestart();
     toast(e.message, true);
   });
 }
@@ -1076,7 +1102,7 @@ function renderDash() {
   renderUpdTop();
   document.getElementById("search").placeholder = L.search;
   document.getElementById("search").setAttribute("aria-label", L.search);
-  document.getElementById("stage").setAttribute("aria-label", L.graphLabel);
+  document.getElementById("graph").setAttribute("aria-label", L.graphLabel);
   if (!O) { loadOverview().then(renderDash).catch(function (e) { toast(e.message, true); }); return; }
   if (!started) {
     started = true;
@@ -1139,6 +1165,18 @@ function renderRight() {
   markLeft();
   var c = document.getElementById("right");
   c.textContent = "";
+  // What needs fixing comes first; with nothing to fix, the quiet line goes below the changes
+  var care = [];
+  MAIN.forEach(function (k) {
+    var n = O.problems.filter(function (p) { return p.kind === k; }).length;
+    if (n) care.push(el("button", { type: "button", className: "care" + (k === "secret" ? " bad" : ""), on: { click: function () { showConcerned(k, true); } } }, [el("strong", { text: String(n) }), el("span", { text: L.careKinds[k] })]));
+  });
+  var other = O.problems.filter(function (p) { return MAIN.indexOf(p.kind) < 0; }).length;
+  if (other) care.push(el("div", { className: "care quiet" }, [el("strong", { text: String(other) }), el("span", { text: L.otherProblems })]));
+  if (care.length) {
+    c.appendChild(el("h2", { text: L.care }));
+    care.forEach(function (x) { c.appendChild(x); });
+  }
   c.appendChild(el("h2", { text: L.recent }));
   // Several saves in a row on the same page read as one line
   var groups = [];
@@ -1157,17 +1195,10 @@ function renderRight() {
       el("span", { className: "what", text: (g.page && nodes[g.page] ? ", " : "") + when(g.date) })
     ]));
   });
-  c.appendChild(el("h2", { text: L.care }));
-  var shown = 0;
-  MAIN.forEach(function (k) {
-    var n = O.problems.filter(function (p) { return p.kind === k; }).length;
-    if (!n) return;
-    shown++;
-    c.appendChild(el("button", { type: "button", className: "care" + (k === "secret" ? " bad" : ""), on: { click: function () { showConcerned(k, true); } } }, [el("strong", { text: String(n) }), el("span", { text: L.careKinds[k] })]));
-  });
-  var other = O.problems.filter(function (p) { return MAIN.indexOf(p.kind) < 0; }).length;
-  if (other) c.appendChild(el("div", { className: "care quiet" }, [el("strong", { text: String(other) }), el("span", { text: L.otherProblems })]));
-  if (!shown && !other) c.appendChild(el("p", { className: "more", text: L.nothingToFix }));
+  if (!care.length) {
+    c.appendChild(el("h2", { text: L.care }));
+    c.appendChild(el("p", { className: "more", text: L.nothingToFix }));
+  }
 }
 
 // The pages a kind of problem concerns; the graph moves to the first one
@@ -1248,6 +1279,29 @@ function showPanel(id, focus) {
     var title = head(p.title);
     var type = p.type && L.types[p.type] ? " (" + L.types[p.type] + ")" : "";
     c.appendChild(el("div", { className: "meta", text: [L.kindOf[p.kind] + type, p.created && L.created(when(p.created)), p.updated && L.updated(when(p.updated))].filter(Boolean).join(", ") }));
+    O.problems.filter(function (x) { return x.path === id && L.issueText[x.kind]; }).forEach(function (x) {
+      var text = typeof L.issueText[x.kind] === "function" ? L.issueText[x.kind](x.detail) : L.issueText[x.kind];
+      var box = el("div", { className: "issue" + (x.kind === "secret" ? " bad" : "") }, [el("div", { text: text })]);
+      if (x.ok) {
+        box.appendChild(el("div", { className: "meta", text: L.dismissNote }));
+        box.appendChild(btn(L.dismiss[x.kind], function (e) {
+          busy(e.currentTarget, true);
+          api("POST", "/api/dismiss", { path: id, ok: x.ok })
+            .then(function () {
+              toast(L.dismissed, false, { label: L.undo, run: function () {
+                api("POST", "/api/undismiss", { path: id })
+                  .then(function () { toast(L.undone); return loadOverview(); })
+                  .then(renderDash)
+                  .catch(function (err) { toast(err.message, true); });
+              } });
+              return loadOverview();
+            })
+            .then(renderDash)
+            .catch(function (err) { toast(err.message, true); });
+        }));
+      }
+      c.appendChild(box);
+    });
     var acts = [];
     if (trail.length) acts.push(btn(L.back, function () { select(trail.pop(), true); }));
     else if (listBack) acts.push(btn(L.back, function () { var v = listBack; select(null); showEntries(v.slice(5), true); }));
@@ -1259,18 +1313,6 @@ function showPanel(id, focus) {
       c.appendChild(r[1].length ? el("div", { className: "links" }, r[1].map(pageButton)) : el("div", { className: "more", text: L.none }));
     });
     if (p.excerpt) c.appendChild(el("div", { className: "excerpt", text: p.excerpt }));
-    O.problems.filter(function (x) { return x.path === id && L.issueText[x.kind]; }).forEach(function (x) {
-      var text = typeof L.issueText[x.kind] === "function" ? L.issueText[x.kind](x.detail) : L.issueText[x.kind];
-      var box = el("div", { className: "issue" + (x.kind === "secret" ? " bad" : "") }, [el("div", { text: text })]);
-      if (x.ok) box.appendChild(btn(L.dismiss[x.kind], function (e) {
-        busy(e.currentTarget, true);
-        api("POST", "/api/dismiss", { path: id, ok: x.ok })
-          .then(function () { toast(L.dismissed); return loadOverview(); })
-          .then(renderDash)
-          .catch(function (err) { toast(err.message, true); });
-      }));
-      c.appendChild(box);
-    });
     if (had) title.focus();
     caption();
   }).catch(function (e) { c.removeAttribute("aria-busy"); toast(e.message, true); });
@@ -1431,7 +1473,7 @@ function short(t) {
 // What the graph highlights: the page under the mouse, the open page, or the keyboard's page while the graph
 // has keyboard focus. A page the graph does not show (index, log) dims nothing
 function lit() {
-  var f = hover || sel || (keyNav && document.activeElement === document.getElementById("stage") ? cursor : null);
+  var f = hover || sel || (keyNav && document.activeElement === document.getElementById("graph") ? cursor : null);
   return f && inGraph[f] ? f : null;
 }
 
@@ -1550,8 +1592,8 @@ function renderList() {
 }
 
 // Arrow keys walk along the links: the neighbour closest to the arrow's direction
-document.getElementById("stage").addEventListener("keydown", function (e) {
-  if (!O || mode === "list" || e.target.id !== "stage") return;
+document.getElementById("graph").addEventListener("keydown", function (e) {
+  if (!O || mode === "list" || e.target.id !== "graph") return;
   keyNav = true;
   var dirs = { ArrowRight: 0, ArrowDown: 90, ArrowLeft: 180, ArrowUp: -90 };
   if (e.key in dirs) {
@@ -1572,10 +1614,10 @@ document.getElementById("stage").addEventListener("keydown", function (e) {
   } else if (e.key === "Enter" && cursor) { e.preventDefault(); select(cursor); }
 });
 document.addEventListener("keydown", function (e) { if (e.key === "Escape" && sel) select(null); });
-document.getElementById("stage").addEventListener("focus", redraw);
+document.getElementById("graph").addEventListener("focus", redraw);
 document.addEventListener("pointerdown", function () { keyNav = false; }, true);
 document.getElementById("fit").addEventListener("click", function () { fit(null); });
-document.getElementById("stage").addEventListener("blur", redraw);
+document.getElementById("graph").addEventListener("blur", redraw);
 
 // Search: names that match; arrows move through them, Enter or a click picks one (ARIA combobox)
 (function () {
