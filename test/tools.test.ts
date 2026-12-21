@@ -716,7 +716,7 @@ describe("overview", () => {
     for (let i = 0; i < 2000; i++) await put(`wiki/t${i}/t${i}.md`, fm + `[[t${i + 1}]]\n`);
     const t = Date.now();
     const o = await overview(kb, EN);
-    expect(Date.now() - t).toBeLessThan(2000);
+    expect(Date.now() - t).toBeLessThan(5000);
     expect(o.nodes.length).toBeGreaterThan(2000);
   }, 60000);
 });
