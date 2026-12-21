@@ -14,7 +14,7 @@ Every app uses the same memory: they all read and write the same folder.
 
 ### Windows
 
-1. Download [recall-windows-x64.exe](https://github.com/GiovanniMenzano/recall/releases/latest/download/recall-windows-x64.exe).
+1. Download [recall-windows-x64.exe](https://github.com/jreloaded/recall/releases/latest/download/recall-windows-x64.exe).
 2. Double-click it. Windows may say "Windows protected your PC": Recall is free software and not signed yet, so click "More info", then "Run anyway".
 3. Recall opens its page in your browser. Choose where to keep the memory (`Documents\Recall` is fine), check the AI apps to connect, and click Start.
 4. Close and reopen your AI apps. Recall is there from the next chat.
@@ -23,7 +23,7 @@ Recall copies itself to `%LOCALAPPDATA%\Programs\Recall`, so you can delete the 
 
 ### macOS (Apple Silicon)
 
-1. Download [recall-macos-arm64](https://github.com/GiovanniMenzano/recall/releases/latest/download/recall-macos-arm64).
+1. Download [recall-macos-arm64](https://github.com/jreloaded/recall/releases/latest/download/recall-macos-arm64).
 2. Open Terminal (Cmd+Space, type `Terminal`, Enter) and paste:
 
    ```
@@ -37,7 +37,7 @@ Recall copies itself to `~/Library/Application Support/Recall/bin`.
 
 ### Linux
 
-1. Download [recall-linux-x64](https://github.com/GiovanniMenzano/recall/releases/latest/download/recall-linux-x64).
+1. Download [recall-linux-x64](https://github.com/jreloaded/recall/releases/latest/download/recall-linux-x64).
 2. In a terminal:
 
    ```
@@ -65,7 +65,7 @@ The settings live in one file, `settings.json`, in `%APPDATA%\Recall` on Windows
 
 ## Claude Desktop
 
-1. In the dashboard, open Settings, Claude and press Install in Claude Desktop. Recall downloads the extension and opens it. You can also download [recall.mcpb](https://github.com/GiovanniMenzano/recall/releases/latest/download/recall.mcpb) yourself and double-click it.
+1. In the dashboard, open Settings, Claude and press Install in Claude Desktop. Recall downloads the extension and opens it. You can also download [recall.mcpb](https://github.com/jreloaded/recall/releases/latest/download/recall.mcpb) yourself and double-click it.
 2. Claude Desktop opens and asks to install Recall. If nothing happens (on some Windows installs the file is not linked to Claude), open Claude Desktop, go to Settings, Extensions, and drag the file into that window.
 3. Leave the memory folder empty: Recall uses the one chosen in the dashboard, or `Documents/Recall` if there is none. Pick a folder only if you want Claude to use a different memory from your other apps.
 4. Start a new chat. Recall introduces itself and asks a couple of questions, which you can skip.
@@ -76,7 +76,7 @@ To remove it: Settings, Extensions, Recall, Uninstall. Your memory folder stays 
 
 - The single-file Recall updates itself from the dashboard. It checks once a day, and you choose in Settings, Updates: automatic, notify only, or off. "Check for updates" at the top of the dashboard checks right away. After an update, reopen your AI apps to use the new version.
 - You can still download the new file and open it: it replaces the installed copy. An older file never replaces a newer installed one: Recall opens the installed one instead.
-- Claude Desktop: download [recall.mcpb](https://github.com/GiovanniMenzano/recall/releases/latest/download/recall.mcpb) again and double-click it.
+- Claude Desktop: download [recall.mcpb](https://github.com/jreloaded/recall/releases/latest/download/recall.mcpb) again and double-click it.
 
 ## For developers
 
@@ -97,7 +97,7 @@ Claude Code rewrites its own settings while it runs, so Recall never edits them.
 ## If something goes wrong
 
 - **An app does not show Recall**: quit it completely (also from the menu bar or system tray) and open it again. Then open the dashboard and check the app is "Connected".
-- **An app cannot be connected**: its settings file has an error that Recall will not overwrite. The message says which file; fix it in that app's settings or ask for help in an [issue](https://github.com/GiovanniMenzano/recall/issues).
+- **An app cannot be connected**: its settings file has an error that Recall will not overwrite. The message says which file; fix it in that app's settings or ask for help in an [issue](https://github.com/jreloaded/recall/issues).
 - **The page says it has expired**: open Recall again, it gives the page a new address.
 
 ## Which apps can use a local memory

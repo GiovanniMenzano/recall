@@ -9,7 +9,7 @@ import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { VERSION } from "./server.js";
 
-export const RELEASES_API = "https://api.github.com/repos/GiovanniMenzano/recall/releases/latest";
+export const RELEASES_API = "https://api.github.com/repos/jreloaded/recall/releases/latest";
 const MAX_BYTES = 300 * 1024 * 1024;
 const HEADERS = { "user-agent": `recall/${VERSION}`, accept: "application/vnd.github+json" };
 

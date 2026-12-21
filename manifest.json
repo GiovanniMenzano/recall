@@ -5,9 +5,9 @@
   "version": "0.8.0",
   "description": "A memory your AIs share with you, kept in plain files on your computer.",
   "long_description": "Recall remembers what matters to you across conversations: who you are, how you like to work, your decisions and ideas, and what happened when. Everything is saved as plain text in a folder you choose, so you can read, fix or delete it whenever you want. Old facts are struck through and dated, never lost.",
-  "author": { "name": "Giovanni Menzano", "url": "https://github.com/GiovanniMenzano" },
-  "homepage": "https://github.com/GiovanniMenzano/recall",
-  "repository": { "type": "git", "url": "https://github.com/GiovanniMenzano/recall.git" },
+  "author": { "name": "jreloaded", "url": "https://github.com/jreloaded" },
+  "homepage": "https://github.com/jreloaded/recall",
+  "repository": { "type": "git", "url": "https://github.com/jreloaded/recall.git" },
   "license": "Apache-2.0",
   "keywords": ["memory", "notes", "knowledge base", "markdown"],
   "server": {

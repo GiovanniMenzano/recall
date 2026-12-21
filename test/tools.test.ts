@@ -885,7 +885,7 @@ describe("dashboard page", () => {
     expect(PAGE).toContain("ForceGraph");
     const urls = PAGE.match(/https?:\/\/[^\s"'`)<>]+/g) ?? [];
     // The extension download is a link the person clicks, not a request the page makes
-    const own = "https://github.com/GiovanniMenzano/recall/releases/";
+    const own = "https://github.com/jreloaded/recall/releases/";
     expect(urls.filter((u) => !u.startsWith("http://www.w3.org/") && !u.startsWith(own))).toEqual([]);
     expect(PAGE).not.toMatch(/<link[^>]+stylesheet/i);
     expect(PAGE).not.toMatch(/<\/script>[\s\S]*<\/script>[\s\S]*<\/script>[\s\S]*<\/script>/); // two scripts: the library and ours

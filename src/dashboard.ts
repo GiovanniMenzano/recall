@@ -155,7 +155,7 @@ async function claudeCode(d: Dashboard, connect: boolean): Promise<string> {
   }
 }
 
-const MCPB = "https://github.com/GiovanniMenzano/recall/releases/latest/download/recall.mcpb";
+const MCPB = "https://github.com/jreloaded/recall/releases/latest/download/recall.mcpb";
 
 // Downloads the extension and opens it: Claude Desktop then asks the user to install it
 async function installDesktop(d: Dashboard) {

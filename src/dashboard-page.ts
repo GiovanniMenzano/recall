@@ -779,7 +779,7 @@ function claudePage() {
     // Once connected the how-to is noise: the command stays below for a reinstall
     return !a ? text : a.connected ? L.connected : L.notConnected + ". " + text;
   }
-  var dl = el("a", { className: "btn", href: "https://github.com/GiovanniMenzano/recall/releases/latest/download/recall.mcpb", text: L.download, target: "_blank", rel: "noopener" });
+  var dl = el("a", { className: "btn", href: "https://github.com/jreloaded/recall/releases/latest/download/recall.mcpb", text: L.download, target: "_blank", rel: "noopener" });
   var install = btn(L.install, function () {
     busy(install, true);
     api("POST", "/api/claude-desktop", {})

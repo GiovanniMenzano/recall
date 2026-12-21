@@ -3,14 +3,14 @@
   "version": "0.8.0",
   "description": "Recall: a local MCP server that builds and keeps a Markdown knowledge base true over time, for any AI.",
   "license": "Apache-2.0",
-  "author": "Giovanni Menzano",
+  "author": "jreloaded",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/GiovanniMenzano/recall.git"
+    "url": "git+https://github.com/jreloaded/recall.git"
   },
-  "homepage": "https://github.com/GiovanniMenzano/recall#readme",
+  "homepage": "https://github.com/jreloaded/recall#readme",
   "bugs": {
-    "url": "https://github.com/GiovanniMenzano/recall/issues"
+    "url": "https://github.com/jreloaded/recall/issues"
   },
   "type": "module",
   "bin": {

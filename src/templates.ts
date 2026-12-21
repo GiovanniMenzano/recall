@@ -5,7 +5,7 @@ import { LABELS, Lang } from "./labels.js";
 
 const AGENTS = `# Rules for AIs
 
-This folder is a person's long-term memory, kept by Recall (https://github.com/GiovanniMenzano/recall). If you have the Recall tools (orient, search, read, remember, checkpoint), use them: call orient first and follow what it returns. The rules below are for working on the files directly.
+This folder is a person's long-term memory, kept by Recall (https://github.com/jreloaded/recall). If you have the Recall tools (orient, search, read, remember, checkpoint), use them: call orient first and follow what it returns. The rules below are for working on the files directly.
 
 ## First
 Read index.md, then memory/profile.md, memory/preferences.md and memory/decisions.md. They hold the user's own rules, and those win over everything here except the last section.
@@ -15,7 +15,7 @@ Read index.md, then memory/profile.md, memory/preferences.md and memory/decision
 - wiki/<topic>/<topic>.md: one folder per topic (a person, a project, the house, a trip...), with its other pages named <topic>-<theme>.md.
 - memory/: only profile, preferences, decisions, ideas and todo, for what belongs to no topic.
 - journal/YYYY-MM-DD.md: one page per day. raw/: original sources. attachments/: images and files.
-- Full format: https://github.com/GiovanniMenzano/recall/blob/main/docs/kb-format.md
+- Full format: https://github.com/jreloaded/recall/blob/main/docs/kb-format.md
 
 ## Writing
 - Write in the language of the existing pages.
