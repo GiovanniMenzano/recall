@@ -42,17 +42,21 @@ jobs:
           gh release upload "$GITHUB_REF_NAME" build/*.mcpb --clobber
 
   exe:
+    name: Recall for ${{ matrix.system }}
     needs: release
     strategy:
       matrix:
         include:
-          - os: windows-latest
+          - system: Windows
+            os: windows-latest
             file: recall.exe
             name: recall-windows-x64.exe
-          - os: macos-latest
+          - system: macOS
+            os: macos-latest
             file: recall
             name: recall-macos-arm64
-          - os: ubuntu-latest
+          - system: Linux
+            os: ubuntu-latest
             file: recall
             name: recall-linux-x64
     runs-on: ${{ matrix.os }}
