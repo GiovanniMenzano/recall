@@ -377,14 +377,15 @@ var T = {
     restart: "Restart now",
     restartTo: function (v) { return "Restart to use " + v; },
     updDone: function (v) { return "Updated to " + v + ". Reopen your AI apps to use it."; },
-    noRestart: "Recall did not restart. Close its window and open Recall again.",
+    noRestart: "Recall did not come back on this page. If another Recall page opened, use that one; otherwise close Recall's window and open it again.",
     updDownloading: function (v) { return "Downloading " + v + "..."; },
     updVerifying: "Checking the file...",
     updRestarting: "Restarting...",
     updFailed: function (v) { return "Could not install the update, so Recall " + v + " stays."; },
     updBroken: "The downloaded file is damaged, so it was not installed.",
     updManual: "This copy of Recall updates the way you installed it.",
-    updOffline: "Cannot reach GitHub. Check the connection and try again."
+    updOffline: "Cannot reach GitHub. Check the connection and try again.",
+    updLimited: "GitHub is getting too many requests from this network. Try again in an hour."
   },
   it: {
     sections: { memory: "Memoria", dash: "Dashboard", apps: "App di IA", claude: "Claude", dev: "Per sviluppatori" },
@@ -520,14 +521,15 @@ var T = {
     restart: "Riavvia ora",
     restartTo: function (v) { return "Riavvia per usare la " + v; },
     updDone: function (v) { return "Aggiornato alla " + v + ". Riapri le tue app di IA per usarla."; },
-    noRestart: "Recall non si è riavviato. Chiudi la sua finestra e riapri Recall.",
+    noRestart: "Recall non è tornato su questa pagina. Se se n'è aperta un'altra, usa quella; altrimenti chiudi la finestra di Recall e riaprilo.",
     updDownloading: function (v) { return "Scarico la " + v + "..."; },
     updVerifying: "Controllo il file...",
     updRestarting: "Riavvio...",
     updFailed: function (v) { return "Non sono riuscito a installare l'aggiornamento, quindi resta Recall " + v + "."; },
     updBroken: "Il file scaricato è danneggiato, quindi non l'ho installato.",
     updManual: "Questa copia di Recall si aggiorna come l'hai installata.",
-    updOffline: "Non riesco a raggiungere GitHub. Controlla la connessione e riprova."
+    updOffline: "Non riesco a raggiungere GitHub. Controlla la connessione e riprova.",
+    updLimited: "GitHub sta ricevendo troppe richieste da questa rete. Riprova fra un'ora."
   }
 };
 
@@ -582,7 +584,11 @@ function api(method, path, data) {
     down(false);
     return r.json().then(function (j) {
       if (r.status === 401) throw new Error(L.expired);
-      if (!r.ok) throw new Error(j.error || r.statusText);
+      if (!r.ok) {
+        var e = new Error(j.error || r.statusText);
+        e.code = j.code; // what went wrong in an update, for a message in this page's language
+        throw e;
+      }
       return j;
     });
   }, function () {
@@ -854,10 +860,13 @@ function pollUpdate() {
 }
 
 function showUpdate(u) {
+  // A tab that slept through the restart finds a new Recall behind it
+  if (S && u.current !== S.version) return location.reload();
   var first = !U;
   U = u;
-  if (first && u.updatedFrom && !sessionStorage.getItem("recall-updated-" + u.current)) {
-    sessionStorage.setItem("recall-updated-" + u.current, "1");
+  // localStorage, not sessionStorage: shown in one tab only, not again in every new one
+  if (first && u.updatedFrom && !localStorage.getItem("recall-updated-" + u.current)) {
+    localStorage.setItem("recall-updated-" + u.current, "1");
     toast(L.updDone(u.current));
   }
   // Rebuilding unchanged buttons every second would eat clicks and keyboard focus
@@ -899,14 +908,14 @@ function checkNow(button) {
     // On automatic the button installs at once, with the usual countdown before the restart
     if ((S.updates || "auto") === "auto") return applyNow(true);
     toast(L.updOut(u.latest));
-  }).catch(function () { busy(button, false); toast(L.updOffline, true); });
+  }).catch(function (e) { busy(button, false); toast(e.code === "limited" ? L.updLimited : L.updOffline, true); });
 }
 
 function applyNow(wait) {
   api("POST", "/api/update/apply", { wait: wait }).then(showUpdate, function (e) {
     // The connection drops when Recall restarts: that is the good case
     if (e.closed) return waitRestart();
-    toast(U && U.error && U.error.code === "broken" ? L.updBroken : L.updFailed(S.version), true);
+    toast(e.code === "broken" ? L.updBroken : L.updFailed(S.version), true);
     pollUpdate();
   });
   // Show the steps while the download runs

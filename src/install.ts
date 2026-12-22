@@ -197,7 +197,8 @@ export async function openDashboard(launch: Launch, browser = true, resume = fal
   // Only this user may read the token: on a shared Mac or Linux the home folder can be open to others
   await fs.writeFile(file, JSON.stringify({ port, token }) + "\n", { encoding: "utf8", mode: 0o600 });
   const url = `http://${HOST}:${port}/#t=${token}`;
-  if (browser) openBrowser(url);
+  // After an update the open page waits on the old address: if that was taken, show the new one
+  if (browser || (resume && before?.port !== port)) openBrowser(url);
   console.log(MESSAGES[lang](url));
 
   dashboard.updater.start();

@@ -4,6 +4,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { startHttp } from "../src/http.js";
 import { installedExe, installedIsNewer, openDashboard } from "../src/install.js";
 import { saveSettings } from "../src/settings.js";
 import { UpdateError, Updater, UpdaterOptions, assetName, cleanOld, download, latestRelease, newer, swapIn } from "../src/update.js";
@@ -13,6 +14,8 @@ let server: http.Server;
 let base: string;
 // What the fake GitHub serves: path -> body. Tests change it before each request
 let files: Record<string, string>;
+// Status codes other than 200, by path
+let codes: Record<string, number>;
 const hits: string[] = [];
 
 const BYTES = "the new recall";
@@ -34,10 +37,11 @@ beforeEach(async () => {
     hits.push(req.url ?? "");
     const body = files[req.url ?? ""];
     if (body === undefined) return res.writeHead(404).end();
-    res.writeHead(200).end(body);
+    res.writeHead(codes[req.url ?? ""] ?? 200).end(body);
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  codes = {};
   files = {
     "/release": release("0.8.0", [NAME, `${NAME}.sha256`]),
     [`/dl/${NAME}`]: BYTES,
@@ -76,6 +80,22 @@ describe("update helpers", () => {
     expect((await latestRelease(`${base}/release`)).asset).toBeNull();
   });
 
+  it("latestRelease takes files only from GitHub or the address it asked", async () => {
+    const at = (url: string, sum: string) => JSON.stringify({ tag_name: "v0.8.0", assets: [{ name: NAME, browser_download_url: url }, { name: `${NAME}.sha256`, browser_download_url: sum }] });
+    files["/release"] = at("https://evil.example/recall", `${base}/dl/${NAME}.sha256`);
+    expect((await latestRelease(`${base}/release`)).asset).toBeNull();
+    files["/release"] = at(`http://github.com/jreloaded/recall/releases/download/v0.8.0/${NAME}`, `${base}/dl/${NAME}.sha256`);
+    expect((await latestRelease(`${base}/release`)).asset).toBeNull();
+    const gh = `https://github.com/jreloaded/recall/releases/download/v0.8.0/${NAME}`;
+    files["/release"] = at(gh, `${gh}.sha256`);
+    expect((await latestRelease(`${base}/release`)).asset).toEqual({ url: gh, sha256Url: `${gh}.sha256` });
+  });
+
+  it("a GitHub limit on requests is not reported as no connection", async () => {
+    codes["/release"] = 403;
+    await expect(latestRelease(`${base}/release`)).rejects.toMatchObject({ code: "limited" });
+  });
+
   it("latestRelease offline throws offline", async () => {
     server.close();
     await expect(latestRelease(`${base}/release`)).rejects.toMatchObject({ code: "offline" });
@@ -95,6 +115,13 @@ describe("update helpers", () => {
     expect(e).toBeInstanceOf(UpdateError);
     expect(e.code).toBe("broken");
     await expect(fs.stat(dest)).rejects.toThrow();
+  });
+
+  it("download refuses a checksum file that is too long, before fetching the program", async () => {
+    files[`/dl/${NAME}.sha256`] = "a".repeat(2 * 1024 * 1024);
+    const dest = path.join(dir, "recall.new");
+    await expect(download(`${base}/dl/${NAME}`, `${base}/dl/${NAME}.sha256`, dest)).rejects.toMatchObject({ code: "broken" });
+    expect(hits).not.toContain(`/dl/${NAME}`);
   });
 
   it("swapIn works twice in a row", async () => {
@@ -219,6 +246,21 @@ describe("updater", () => {
     await u.apply({ wait: true });
     await Promise.all([u.restartNow(), u.restartNow()]);
     expect(restarts).toBe(1);
+  });
+
+  it("an update error reaches the page with its kind", async () => {
+    const u = make({ run: async () => "0.7.0" });
+    await u.check();
+    const settingsFile = path.join(dir, "settings.json");
+    await saveSettings({ kb: path.join(dir, "kb"), lang: "en" }, settingsFile);
+    const s = await startHttp(path.join(dir, "kb"), { lang: "en" }, 0, { token: "t", settingsFile, launch: { command: "x", args: [] }, apps: [], updater: u });
+    try {
+      const r = await fetch(`http://127.0.0.1:${(s.address() as { port: number }).port}/api/update/apply`, { method: "POST", body: "{}", headers: { "content-type": "application/json", "x-recall-token": "t" } });
+      expect(r.status).toBe(400);
+      expect(await r.json()).toMatchObject({ code: "broken" });
+    } finally {
+      s.close();
+    }
   });
 
   it("mode off never checks on its own", async () => {

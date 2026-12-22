@@ -20,7 +20,7 @@ import { quote } from "./setup.js";
 import { initIfEmpty } from "./templates.js";
 import { VERSION } from "./server.js";
 import { PAGE } from "./dashboard-page.js";
-import type { Updater } from "./update.js";
+import { UpdateError, type Updater } from "./update.js";
 
 export interface Dashboard {
   token: string;
@@ -319,7 +319,8 @@ export async function handleDashboard(req: http.IncomingMessage, res: http.Serve
     }
     json(res, 404, { error: "Unknown request" });
   } catch (e) {
-    json(res, 400, { error: (e as Error).message });
+    // The code tells the page which message to show in its own language
+    json(res, 400, { error: (e as Error).message, code: e instanceof UpdateError ? e.code : undefined });
   }
   return true;
 }

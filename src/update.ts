@@ -15,7 +15,7 @@ const HEADERS = { "user-agent": `recall/${VERSION}`, accept: "application/vnd.gi
 
 export class UpdateError extends Error {
   constructor(
-    public code: "offline" | "broken" | "failed",
+    public code: "offline" | "limited" | "broken" | "failed",
     message: string,
   ) {
     super(message);
@@ -49,13 +49,28 @@ export interface Release {
 
 const offline = () => new UpdateError("offline", "Cannot reach GitHub.");
 
+// Files only from GitHub, or from the address that was asked (the tests' fake GitHub)
+function trusted(url: string, api: string): boolean {
+  try {
+    const u = new URL(url);
+    return (u.protocol === "https:" && u.hostname === "github.com") || u.origin === new URL(api).origin;
+  } catch {
+    return false;
+  }
+}
+
 export async function latestRelease(api: string): Promise<Release> {
   const r = await fetch(api, { headers: HEADERS }).catch(() => null);
+  // Without an account GitHub allows 60 requests an hour per network, then answers 403 or 429
+  if (r?.status === 403 || r?.status === 429) throw new UpdateError("limited", "GitHub is getting too many requests from this network.");
   if (!r?.ok) throw offline();
   const j = (await r.json().catch(() => null)) as { tag_name?: string; html_url?: string; assets?: Array<{ name: string; browser_download_url: string }> } | null;
   if (!j?.tag_name) throw offline();
   const name = assetName();
-  const url = (n: string) => j.assets?.find((a) => a.name === n)?.browser_download_url;
+  const url = (n: string) => {
+    const u = j.assets?.find((a) => a.name === n)?.browser_download_url;
+    return u && trusted(u, api) ? u : undefined;
+  };
   const file = name ? url(name) : undefined;
   const sum = name ? url(`${name}.sha256`) : undefined;
   return { version: j.tag_name.replace(/^v/, ""), page: j.html_url ?? "", asset: file && sum ? { url: file, sha256Url: sum } : null };
@@ -65,7 +80,12 @@ export async function latestRelease(api: string): Promise<Release> {
 export async function download(url: string, sha256Url: string, dest: string): Promise<void> {
   const s = await fetch(sha256Url, { headers: HEADERS }).catch(() => null);
   if (!s?.ok) throw offline();
-  const want = (await s.text()).trim().split(/\s+/)[0].toLowerCase();
+  // A checksum line is under 200 bytes: anything much bigger is not one
+  const badSum = () => new UpdateError("broken", "The checksum file is not valid.");
+  if (Number(s.headers.get("content-length") ?? 0) > 1024) throw badSum();
+  const text = await s.text();
+  if (text.length > 1024) throw badSum();
+  const want = text.trim().split(/\s+/)[0].toLowerCase();
   const r = await fetch(url, { headers: HEADERS }).catch(() => null);
   if (!r?.ok || !r.body) throw offline();
   const hash = createHash("sha256");

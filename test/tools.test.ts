@@ -892,7 +892,7 @@ describe("dashboard page", () => {
   });
 
   it("page has every label in both languages", () => {
-    for (const id of ["pages", "decisions", "ideas", "todo", "overview", "nearby", "list", "graphStart", "checkUpdates", "updTitle", "ready", "later", "restart", "updDone", "noRestart"]) {
+    for (const id of ["pages", "decisions", "ideas", "todo", "overview", "nearby", "list", "graphStart", "checkUpdates", "updTitle", "ready", "later", "restart", "updDone", "noRestart", "updLimited"]) {
       expect(PAGE.match(new RegExp(`\\b${id}: `, "g"))?.length ?? 0, id).toBeGreaterThanOrEqual(2);
     }
   });
