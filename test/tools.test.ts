@@ -480,6 +480,19 @@ describe("setup", () => {
     }
   });
 
+  it("finds LM Studio where its pointer file says, else in its usual folder", async () => {
+    const home = path.join(root, "home");
+    const lm = () => knownApps(home).find((a) => a.id === "lmstudio")!;
+    await fs.mkdir(home, { recursive: true });
+    expect(lm().dir).toBe(path.join(home, ".lmstudio"));
+    // Installs from before 2025 keep everything in ~/.cache/lm-studio
+    const old = path.join(home, ".cache", "lm-studio");
+    await fs.writeFile(path.join(home, ".lmstudio-home-pointer"), old + "\n");
+    expect(lm()).toMatchObject({ dir: old, file: path.join(old, "mcp.json") });
+    await fs.writeFile(path.join(home, ".lmstudio-home-pointer"), "");
+    expect(lm().dir).toBe(path.join(home, ".lmstudio"));
+  });
+
   it("serves the dashboard only to whoever has the token", async () => {
     const settingsFile = path.join(root, "cfg", "settings.json");
     const home = path.join(root, "home");
@@ -892,7 +905,7 @@ describe("dashboard page", () => {
   });
 
   it("page has every label in both languages", () => {
-    for (const id of ["pages", "decisions", "ideas", "todo", "overview", "nearby", "list", "graphStart", "checkUpdates", "updTitle", "ready", "later", "restart", "updDone", "noRestart", "updLimited"]) {
+    for (const id of ["pages", "decisions", "ideas", "todo", "overview", "nearby", "list", "graphStart", "checkUpdates", "updTitle", "ready", "later", "restart", "updDone", "noRestart", "updLimited", "updThen", "nearbyHelp"]) {
       expect(PAGE.match(new RegExp(`\\b${id}: `, "g"))?.length ?? 0, id).toBeGreaterThanOrEqual(2);
     }
   });

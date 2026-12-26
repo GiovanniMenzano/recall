@@ -1,8 +1,8 @@
 name: Release
 
 # Pushing a tag like v0.6.0 creates the GitHub release and attaches what people download:
-# recall.mcpb for Claude Desktop and the single-file Recall for each system, each with a .sha256 file
-# the dashboard checks before it installs an update. Every file also gets a fixed name, so
+# recall.mcpb for Claude Desktop and the single-file Recall for each system. The dashboard checks an
+# update against the SHA-256 GitHub works out for every file. Every file also gets a fixed name, so
 # .../releases/latest/download/<name> always gives the newest one. The release stays a draft until
 # every file is attached: otherwise the dashboards could find a new version with nothing to install
 on:
@@ -80,7 +80,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp "build/exe/${{ matrix.file }}" "build/exe/${{ matrix.name }}"
-          # Node gives the same hash on all three systems, without depending on sha256sum or shasum
+          # shortcut: 0.8.0 and 0.8.1 only update with a .sha256 file next to the program; delete the next line after 0.8.2
           node -e "const c=require('crypto'),f=require('fs');f.writeFileSync(process.argv[1]+'.sha256',c.createHash('sha256').update(f.readFileSync(process.argv[1])).digest('hex')+'\n')" "build/exe/${{ matrix.name }}"
           gh release upload "$GITHUB_REF_NAME" "build/exe/${{ matrix.name }}" "build/exe/${{ matrix.name }}.sha256" --clobber
 

@@ -65,7 +65,7 @@ The settings live in one file, `settings.json`, in `%APPDATA%\Recall` on Windows
 
 ## Claude Desktop
 
-1. In the dashboard, open Settings, Claude and press Install in Claude Desktop. Recall downloads the extension and opens it. You can also download [recall.mcpb](https://github.com/jreloaded/recall/releases/latest/download/recall.mcpb) yourself and double-click it.
+1. In the dashboard, open Settings, Connected apps and press Install in Claude Desktop. Recall downloads the extension and opens it. You can also download [recall.mcpb](https://github.com/jreloaded/recall/releases/latest/download/recall.mcpb) yourself and double-click it.
 2. Claude Desktop opens and asks to install Recall. If nothing happens (on some Windows installs the file is not linked to Claude), open Claude Desktop, go to Settings, Extensions, and drag the file into that window.
 3. Leave the memory folder empty: Recall uses the one chosen in the dashboard, or `Documents/Recall` if there is none. Pick a folder only if you want Claude to use a different memory from your other apps.
 4. Start a new chat. Recall introduces itself and asks a couple of questions, which you can skip.
@@ -74,7 +74,7 @@ To remove it: Settings, Extensions, Recall, Uninstall. Your memory folder stays 
 
 ## Updating
 
-- The single-file Recall updates itself from the dashboard. It checks once a day, and you choose in Settings, Updates: automatic, notify only, or off. "Check for updates" at the top of the dashboard checks right away. After an update, reopen your AI apps to use the new version.
+- The single-file Recall updates itself from the dashboard. It checks once a day, and you choose in Settings, Updates: automatic, notify only, or off. "Check for updates" at the top of the dashboard checks right away, and installs only if you say so. After an update, reopen your AI apps to use the new version.
 - You can still download the new file and open it: it replaces the installed copy. An older file never replaces a newer installed one: Recall opens the installed one instead.
 - Claude Desktop: download [recall.mcpb](https://github.com/jreloaded/recall/releases/latest/download/recall.mcpb) again and double-click it.
 

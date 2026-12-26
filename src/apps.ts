@@ -2,7 +2,7 @@
 // Windows, macOS and Linux. Claude Desktop is missing on purpose: it installs Recall from the .mcpb
 // package, and its config file also holds the app's own settings, so we never edit it
 import { execFile } from "node:child_process";
-import { promises as fs } from "node:fs";
+import { promises as fs, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -32,6 +32,17 @@ export function appData(): string {
 
 const plain = (l: Launch) => ({ command: l.command, args: l.args });
 
+// LM Studio writes where its folder is in a pointer file: older installs still use ~/.cache/lm-studio
+function lmStudio(home: string): string {
+  try {
+    const dir = readFileSync(path.join(home, ".lmstudio-home-pointer"), "utf8").trim();
+    if (path.isAbsolute(dir)) return dir;
+  } catch {
+    // No pointer: the usual folder
+  }
+  return path.join(home, ".lmstudio");
+}
+
 export function knownApps(home = os.homedir()): App[] {
   const h = (...p: string[]) => path.join(home, ...p);
   return [
@@ -59,7 +70,7 @@ export function knownApps(home = os.homedir()): App[] {
       entry: (l) => ({ type: "local", ...plain(l), tools: ["*"] }),
     },
     { id: "windsurf", name: "Windsurf", dir: h(".codeium", "windsurf"), file: h(".codeium", "windsurf", "mcp_config.json"), format: "json", key: "mcpServers", entry: plain },
-    { id: "lmstudio", name: "LM Studio", dir: h(".lmstudio"), file: h(".lmstudio", "mcp.json"), format: "json", key: "mcpServers", entry: plain },
+    { id: "lmstudio", name: "LM Studio", dir: lmStudio(home), file: path.join(lmStudio(home), "mcp.json"), format: "json", key: "mcpServers", entry: plain },
   ];
 }
 

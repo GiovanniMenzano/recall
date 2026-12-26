@@ -80,7 +80,7 @@ export const PAGE = `<!doctype html>
   .welcome-go { padding-top:24px; display:flex; gap:12px; align-items:center; }
   #toast { position:fixed; right:24px; bottom:24px; max-width:420px; padding:12px 16px; border-radius:8px; background:var(--ink); color:var(--bg); box-shadow:var(--shadow); font-size:14px; opacity:0; transform:translateY(8px); transition:opacity .2s ease-out, transform .2s ease-out; pointer-events:none; }
   #toast.show { opacity:1; transform:none; }
-  #toast.bad { background:var(--bad); color:#fff; }
+  #toast.bad { background:var(--bad); color:var(--bg); }
   #toast.show.act { pointer-events:auto; display:flex; align-items:center; gap:14px; }
   #toast button { font:inherit; font-weight:600; color:inherit; background:none; border:1px solid currentColor; border-radius:6px; padding:3px 10px; cursor:pointer; }
   .hidden { display:none !important; }
@@ -100,8 +100,8 @@ export const PAGE = `<!doctype html>
   #dash > header .ver { color:var(--soft); font-size:13px; margin-left:-8px; white-space:nowrap; }
   #dash > header .upd { font-size:13px; white-space:nowrap; }
   #dash > header .upd:disabled { color:var(--soft); cursor:default; }
-  #updbar { position:fixed; top:8px; left:50%; transform:translateX(-50%); z-index:30; display:flex; align-items:center; gap:12px; max-width:calc(100% - 32px); padding:8px 8px 8px 16px; border-radius:8px; background:var(--ink); color:var(--bg); box-shadow:var(--shadow); font-size:14px; }
-  #updbar.bad, #downbar { background:var(--bad); color:#fff; padding-right:16px; }
+  #updbar { position:fixed; z-index:30; display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; width:max-content; max-width:min(440px, calc(100% - 16px)); padding:10px 14px; border-radius:8px; background:var(--ink); color:var(--bg); box-shadow:var(--shadow); font-size:14px; }
+  #updbar.bad, #downbar { background:var(--bad); color:var(--bg); }
   #downbar { position:fixed; top:8px; left:50%; transform:translateX(-50%); z-index:31; max-width:calc(100% - 32px); padding:8px 16px; border-radius:8px; box-shadow:var(--shadow); font-size:14px; }
   .cols { flex:1; display:grid; grid-template-columns:236px minmax(0,1fr) 300px; min-height:0; }
   .col { background:var(--side); padding:16px 14px; overflow:auto; font-size:14px; }
@@ -143,7 +143,10 @@ export const PAGE = `<!doctype html>
   .legend button[aria-pressed=false] { text-decoration:line-through; }
   .legend button[aria-pressed=false] i { background:transparent !important; box-shadow:inset 0 0 0 1.5px var(--soft); }
   .legend i { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:5px; vertical-align:middle; }
-  .modes { position:absolute; left:14px; bottom:14px; display:flex; border:1px solid var(--field-line); border-radius:7px; overflow:hidden; background:var(--field); }
+  .bottom { position:absolute; left:14px; bottom:14px; display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; }
+  .near { display:flex; align-items:center; gap:7px; font-size:13px; cursor:pointer; }
+  .near input { margin:0; accent-color:var(--accent); }
+  .modes { display:flex; border:1px solid var(--field-line); border-radius:7px; overflow:hidden; background:var(--field); }
   .modes button { font:inherit; font-size:13px; border:0; background:none; color:var(--ink); padding:5px 12px; cursor:pointer; }
   .modes button + button { border-left:1px solid var(--field-line); }
   .modes button[aria-pressed=true] { background:var(--accent-soft); font-weight:600; }
@@ -181,6 +184,7 @@ export const PAGE = `<!doctype html>
     .col.right { order:2; border:0; border-top:1px solid var(--line); overflow:visible; }
     .col.left { order:3; border:0; border-top:1px solid var(--line); overflow:visible; }
     .top { flex-direction:column; gap:2px; right:150px; }
+    .caption { flex:none; }
     .legend { justify-content:flex-start; margin-left:-6px; }
     .fit { top:8px; bottom:auto; }
   }
@@ -221,7 +225,10 @@ export const PAGE = `<!doctype html>
       <div class="list hidden" id="list"></div>
       <div class="empty hidden" id="empty"></div>
       <div class="top"><div class="caption" id="caption"></div><div class="legend" id="legend"></div></div>
-      <div class="modes" id="modes"></div>
+      <div class="bottom">
+        <div class="modes" id="modes"></div>
+        <label class="near hidden" id="near-label"><input type="checkbox" id="near"><span id="near-text"></span></label>
+      </div>
       <button type="button" class="btn fit hidden" id="fit"></button>
     </div>
     <div class="col right" id="right"></div>
@@ -237,14 +244,14 @@ export const PAGE = `<!doctype html>
   <main><div class="page" id="app"></div></main>
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
-<div id="updbar" class="hidden"></div>
+<div id="updbar" class="hidden" role="status"></div>
 <div id="downbar" class="hidden" role="alert"></div>
 <script>${FORCE_GRAPH.replace(/<\/script/gi, "<\\/script")}</script>
 <script>
 "use strict";
 var T = {
   en: {
-    sections: { memory: "Memory", dash: "Dashboard", apps: "AI apps", claude: "Claude", dev: "For developers" },
+    sections: { memory: "Memory", dash: "Dashboard", apps: "Connected apps", dev: "For developers" },
     version: function (v) { return "Version " + v; },
     welcome: "Welcome to Recall",
     welcomeLead: "Recall gives your AI apps a memory that stays on this computer, in a folder of text pages you can open whenever you like.",
@@ -252,7 +259,7 @@ var T = {
     whereDesc: "Where Recall keeps the pages. An empty folder, or the folder of an existing memory.",
     lang: "Recall's language",
     langDesc: "The language of this dashboard and of the new pages Recall writes.",
-    connectThese: "AI apps to connect",
+    connectThese: "Apps to connect",
     connectDesc: "Recall adds itself to the settings of these apps, so they can read and write the memory. You can remove it whenever you like.",
     desktopWelcome: "Claude Desktop opens and asks you to confirm the extension.",
     noApps: "No AI app found on this computer. You can connect one later from here.",
@@ -261,7 +268,7 @@ var T = {
     done: function (names, desktop, failed) {
       return (names.length ? "Done. Recall is connected to " + joinNames(names, "and") + ": close and reopen them to use it." : "Done. Your memory is ready: connect an AI app from Settings.")
         + (desktop ? " In Claude Desktop, confirm the extension." : "")
-        + (failed.length ? " Could not connect " + joinNames(failed, "and") + ": try again from Settings, AI apps." : "");
+        + (failed.length ? " Could not connect " + joinNames(failed, "and") + ": try again from Settings, Connected apps." : "");
     },
     memoryLead: "Your memory is a folder of text pages. Your AI apps read it and add to it; you can open, edit or move it whenever you like.",
     folder: "Memory folder",
@@ -291,7 +298,6 @@ var T = {
     notFound: "Not installed on this computer",
     connectedNow: function (n) { return n + " connected. Close and reopen it to apply the change."; },
     disconnectedNow: function (n) { return n + " disconnected. Close and reopen it to apply the change."; },
-    claudeLead: "Claude installs Recall in its own way.",
     desktop: "Claude Desktop",
     desktopDesc: "Recall downloads the extension and opens it, then Claude Desktop asks you to install it. Leave the folder field empty.",
     install: "Install in Claude Desktop",
@@ -322,12 +328,14 @@ var T = {
     appsUsing: "AI apps using the memory",
     notLinked: function (n) { return n + ", not connected"; },
     graphLabel: "Graph of the memory pages. Arrow keys move along the links, Enter opens the page.",
-    modes: { overview: "Overview", nearby: "Nearby pages", list: "List" },
-    showing: { all: function (n) { return "All pages, " + n; }, near: function (name) { return "Pages near " + name; }, sel: function (name, n) { return n ? name + " and " + (n === 1 ? "1 linked page" : n + " linked pages") : name + ", no links"; }, out: function (name) { return name + " is not in the graph"; }, nearOut: function (out, name) { return out + " is not in the graph: pages near " + name; }, some: function (n, all) { return n + " of " + all + " pages"; } },
+    modes: { overview: "Overview", list: "List" },
+    nearby: "Only nearby pages",
+    nearbyHelp: "Click a dot to see only that page and the ones it links with. Close it to see them all again.",
+    showing: { all: function (n) { return "All pages, " + n; }, near: function (name) { return "Pages near " + name; }, sel: function (name, n) { return n ? name + " and " + (n === 1 ? "1 linked page" : n + " linked pages") : name + ", no links"; }, out: function (name) { return name + " is not in the graph"; }, some: function (n, all) { return n + " of " + all + " pages"; } },
     loading: "Loading...",
     legendLabel: "Show or hide a kind of page",
     types: { project: "project", concept: "concept", person: "person", place: "place", event: "event", index: "index", overview: "overview" },
-    fit: "Fit view",
+    fit: "Reset view",
     kinds: { memory: "General", wiki: "Topics", journal: "Journal", raw: "Imported sources", other: "Other" },
     graphHelp: "Each dot is a page, lines are links. Click a dot to open it.",
     kindOf: { memory: "General", wiki: "Topic", journal: "Journal", raw: "Source", other: "Page" },
@@ -365,12 +373,13 @@ var T = {
     saved: "Saved.",
     checkUpdates: "Check for updates",
     updTitle: "Updates",
-    updHelp: "Recall checks once a day if a new version is out.",
+    updHelp: "Recall checks once a day if a new version is out. On automatic it installs it, and tells you before it restarts.",
     updModes: { auto: "Automatic", notify: "Notify only", off: "Off" },
-    updLatest: "You have the latest version.",
+    updLatest: "You already have the latest version.",
     updOut: function (v) { return "Recall " + v + " is out."; },
     updNews: "What's new",
     updApply: "Update now",
+    updThen: "When it is done, Recall restarts by itself.",
     applyTo: function (v) { return "Update to " + v; },
     ready: function (v, n) { return "Recall " + v + " is ready." + (n ? " Restarting in " + n + " seconds" : ""); },
     later: "Not now",
@@ -388,7 +397,7 @@ var T = {
     updLimited: "GitHub is getting too many requests from this network. Try again in an hour."
   },
   it: {
-    sections: { memory: "Memoria", dash: "Dashboard", apps: "App di IA", claude: "Claude", dev: "Per sviluppatori" },
+    sections: { memory: "Memoria", dash: "Dashboard", apps: "App collegate", dev: "Per sviluppatori" },
     version: function (v) { return "Versione " + v; },
     welcome: "Ti diamo il benvenuto in Recall",
     welcomeLead: "Recall dà alle tue app di IA una memoria che resta su questo computer, in una cartella di pagine di testo che puoi aprire quando vuoi.",
@@ -396,7 +405,7 @@ var T = {
     whereDesc: "Dove Recall tiene le pagine. Una cartella vuota, o la cartella di una memoria che hai già.",
     lang: "Lingua di Recall",
     langDesc: "La lingua di questa dashboard e delle pagine nuove che Recall scrive.",
-    connectThese: "App di IA da collegare",
+    connectThese: "App da collegare",
     connectDesc: "Recall si aggiunge alle impostazioni di queste app, così possono leggere e scrivere nella memoria. Puoi toglierla quando vuoi.",
     desktopWelcome: "Si apre Claude Desktop e ti chiede di confermare l'estensione.",
     noApps: "Non ho trovato app di IA su questo computer. Potrai collegarne una più tardi da qui.",
@@ -405,7 +414,7 @@ var T = {
     done: function (names, desktop, failed) {
       return (names.length ? "Fatto. Recall è collegata a " + joinNames(names, "e") + ": chiudile e riaprile per usarla." : "Fatto. La memoria è pronta: collega un'app di IA dalle Impostazioni.")
         + (desktop ? " In Claude Desktop conferma l'estensione." : "")
-        + (failed.length ? " Non è stato possibile collegare " + joinNames(failed, "e") + ": riprova da Impostazioni, App di IA." : "");
+        + (failed.length ? " Non è stato possibile collegare " + joinNames(failed, "e") + ": riprova da Impostazioni, App collegate." : "");
     },
     memoryLead: "La tua memoria è una cartella di pagine di testo. Le tue app di IA la leggono e la arricchiscono; tu puoi aprirla, modificarla o spostarla quando vuoi.",
     folder: "Cartella della memoria",
@@ -435,7 +444,6 @@ var T = {
     notFound: "Non installata su questo computer",
     connectedNow: function (n) { return n + " collegata. Chiudila e riaprila per applicare la modifica."; },
     disconnectedNow: function (n) { return n + " scollegata. Chiudila e riaprila per applicare la modifica."; },
-    claudeLead: "Claude installa Recall a modo suo.",
     desktop: "Claude Desktop",
     desktopDesc: "Recall scarica l'estensione e la apre, poi Claude Desktop ti chiede di installarla. Lascia vuoto il campo della cartella.",
     install: "Installa in Claude Desktop",
@@ -466,12 +474,14 @@ var T = {
     appsUsing: "App che usano la memoria",
     notLinked: function (n) { return n + ", non collegata"; },
     graphLabel: "Grafo delle pagine della memoria. Le frecce seguono i collegamenti, Invio apre la pagina.",
-    modes: { overview: "Panoramica", nearby: "Pagine vicine", list: "Elenco" },
-    showing: { all: function (n) { return "Tutte le pagine, " + n; }, near: function (name) { return "Pagine vicine a " + name; }, sel: function (name, n) { return n ? name + " e " + (n === 1 ? "1 pagina collegata" : n + " pagine collegate") : name + ", nessun collegamento"; }, out: function (name) { return name + " non è nel grafo"; }, nearOut: function (out, name) { return out + " non è nel grafo: pagine vicine a " + name; }, some: function (n, all) { return n + " pagine su " + all; } },
+    modes: { overview: "Panoramica", list: "Elenco" },
+    nearby: "Solo pagine vicine",
+    nearbyHelp: "Clicca un punto per vedere solo quella pagina e quelle collegate. Chiudila per rivederle tutte.",
+    showing: { all: function (n) { return "Tutte le pagine, " + n; }, near: function (name) { return "Pagine vicine a " + name; }, sel: function (name, n) { return n ? name + " e " + (n === 1 ? "1 pagina collegata" : n + " pagine collegate") : name + ", nessun collegamento"; }, out: function (name) { return name + " non è nel grafo"; }, some: function (n, all) { return n + " pagine su " + all; } },
     loading: "Carico...",
     legendLabel: "Mostra o nascondi un tipo di pagina",
     types: { project: "progetto", concept: "concetto", person: "persona", place: "luogo", event: "evento", index: "indice", overview: "panoramica" },
-    fit: "Adatta la vista",
+    fit: "Ripristina vista",
     kinds: { memory: "Generale", wiki: "Argomenti", journal: "Diario", raw: "Fonti importate", other: "Altro" },
     graphHelp: "Ogni punto è una pagina, le linee sono i collegamenti. Clicca un punto per aprirlo.",
     kindOf: { memory: "Generale", wiki: "Argomento", journal: "Diario", raw: "Fonte", other: "Pagina" },
@@ -509,12 +519,13 @@ var T = {
     saved: "Salvato.",
     checkUpdates: "Cerca aggiornamenti",
     updTitle: "Aggiornamenti",
-    updHelp: "Recall controlla una volta al giorno se è uscita una nuova versione.",
+    updHelp: "Recall controlla una volta al giorno se è uscita una nuova versione. Con Automatici la installa, e ti avvisa prima di riavviarsi.",
     updModes: { auto: "Automatici", notify: "Solo avviso", off: "Spenti" },
-    updLatest: "Hai l'ultima versione.",
+    updLatest: "Hai già l'ultima versione.",
     updOut: function (v) { return "È uscito Recall " + v + "."; },
     updNews: "Novità",
     updApply: "Aggiorna ora",
+    updThen: "Quando ha finito, Recall si riavvia da solo.",
     applyTo: function (v) { return "Aggiorna alla " + v; },
     ready: function (v, n) { return "Recall " + v + " è pronto." + (n ? " Riavvio tra " + n + " secondi" : ""); },
     later: "Non ora",
@@ -753,11 +764,6 @@ function changer(close) {
   return wrap;
 }
 
-// The apps Recall can connect, Claude Code too when its own command is on this computer
-function linkable() {
-  return (S.claude || []).filter(function (a) { return a.cli; }).concat(S.apps);
-}
-
 function appRow(a) {
   if (!a.installed) return item(a.name, L.notFound, null, "off");
   var desc = el("div", { className: "desc", text: a.connected ? L.connected : L.notConnected });
@@ -776,34 +782,28 @@ function appRow(a) {
 }
 
 function appsPage() {
-  return [el("h1", { text: L.sections.apps }), el("p", { className: "lead", text: L.appsLead })].concat(linkable().map(appRow));
-}
-
-function claudePage() {
-  function state(id, text) {
-    var a = (S.claude || []).filter(function (x) { return x.id === id && x.installed; })[0];
-    // Once connected the how-to is noise: the command stays below for a reinstall
-    return !a ? text : a.connected ? L.connected : L.notConnected + ". " + text;
-  }
+  var desktop = (S.claude || []).filter(function (a) { return a.id === "claude-desktop" && a.installed; })[0];
+  var code = (S.claude || []).filter(function (a) { return a.id === "claude-code"; })[0];
+  // Once connected the how-to is noise: what stays is the button, for a reinstall
+  function state(a, text) { return !a || !a.installed ? text : a.connected ? L.connected : L.notConnected + ". " + text; }
   var dl = el("a", { className: "btn", href: "https://github.com/jreloaded/recall/releases/latest/download/recall.mcpb", text: L.download, target: "_blank", rel: "noopener" });
   var install = btn(L.install, function () {
     busy(install, true);
     api("POST", "/api/claude-desktop", {})
       .then(function (r) { busy(install, false); toast(L.desktopOpened(r.file)); })
       .catch(function (e) { busy(install, false); toast(e.message, true); });
-  }, true);
-  var code = (S.claude || []).filter(function (a) { return a.id === "claude-code" && a.cli; })[0];
+  }, !(desktop && desktop.connected));
   return [
-    el("h1", { text: L.sections.claude }),
-    el("p", { className: "lead", text: L.claudeLead }),
-    item(L.desktop, state("claude-desktop", L.desktopDesc), [install, dl]),
+    el("h1", { text: L.sections.apps }),
+    el("p", { className: "lead", text: L.appsLead }),
     // With its command on this computer Claude Code gets a switch like the other apps
-    code ? appRow(code) : el("div", { className: "item stack" }, [
-      el("div", { className: "info" }, [el("div", { className: "name", text: L.code }), el("div", { className: "desc", text: state("claude-code", L.codeDesc) })]),
+    code && code.cli ? appRow(code) : el("div", { className: "item stack" }, [
+      el("div", { className: "info" }, [el("div", { className: "name", text: L.code }), el("div", { className: "desc", text: state(code, L.codeDesc) })]),
       el("code", { text: S.claudeCode }),
       el("div", { className: "row-actions" }, [copyButton(S.claudeCode)])
-    ])
-  ];
+    ]),
+    item(L.desktop, state(desktop, L.desktopDesc), [install, dl])
+  ].concat(S.apps.map(appRow));
 }
 
 function devPage() {
@@ -845,6 +845,9 @@ var countdown = 0;
 var restartWait = 0;
 var polling = false;
 var lastU = "";
+var note = null;       // the answer to a check, { text, bad }, for a few seconds
+var noteTimer = 0;
+var offered = false;   // the person asked and a version is out: nothing downloads until they say so
 
 // One request at a time; fast only while something is happening
 function pollUpdate() {
@@ -867,7 +870,7 @@ function showUpdate(u) {
   // localStorage, not sessionStorage: shown in one tab only, not again in every new one
   if (first && u.updatedFrom && !localStorage.getItem("recall-updated-" + u.current)) {
     localStorage.setItem("recall-updated-" + u.current, "1");
-    toast(L.updDone(u.current));
+    tell(L.updDone(u.current));
   }
   // Rebuilding unchanged buttons every second would eat clicks and keyboard focus
   var key = JSON.stringify(u);
@@ -886,40 +889,47 @@ function renderUpdTop() {
   if (!S) return;
   var b = document.getElementById("update");
   var n = document.getElementById("news");
-  document.getElementById("ver").textContent = L.version(S.version);
+  document.getElementById("ver").textContent = "v" + S.version;
   b.classList.toggle("hidden", !U);
   // After "Not now" the bar goes away and this button keeps the restart at hand
-  b.textContent = U && U.step === "ready" ? L.restartTo(U.latest) : installable() ? L.applyTo(U.latest) : L.checkUpdates;
+  b.textContent = stepText() || (U && U.step === "ready" ? L.restartTo(U.latest) : installable() ? L.applyTo(U.latest) : L.checkUpdates);
   b.disabled = !!U && U.step !== "idle" && U.step !== "ready";
   n.textContent = L.updNews;
   n.classList.toggle("hidden", !(U && U.latest && U.page));
   if (U && U.page) n.href = U.page;
 }
 
+// What Recall is doing right now, shown by the button and the settings
+function stepText() {
+  return !U ? "" : U.step === "downloading" ? L.updDownloading(U.latest) : U.step === "verifying" ? L.updVerifying : U.step === "restarting" ? L.updRestarting : "";
+}
+
 function checkNow(button) {
   if (U && U.step === "ready") return restartNow();
-  if (installable()) return applyNow(false);
+  if (installable()) return applyNow();
   busy(button, true);
   api("POST", "/api/update/check").then(function (u) {
     busy(button, false);
+    offered = !!u.latest && u.canInstall;
     showUpdate(u);
-    if (!u.latest) return toast(L.updLatest + " (" + u.current + ")");
-    if (!u.canInstall) return toast(L.updOut(u.latest) + " " + L.updManual);
-    // On automatic the button installs at once, with the usual countdown before the restart
-    if ((S.updates || "auto") === "auto") return applyNow(true);
-    toast(L.updOut(u.latest));
-  }).catch(function (e) { busy(button, false); toast(e.code === "limited" ? L.updLimited : L.updOffline, true); });
+    if (!u.latest) tell(L.updLatest);
+    else if (!u.canInstall) tell(L.updOut(u.latest) + " " + L.updManual);
+    else renderUpdBar();
+  }).catch(function (e) { busy(button, false); tell(e.code === "limited" ? L.updLimited : L.updOffline, true); });
 }
 
-function applyNow(wait) {
-  api("POST", "/api/update/apply", { wait: wait }).then(showUpdate, function (e) {
+// Pressed by the person, so one yes is enough: download, check, restart
+function applyNow() {
+  offered = true;
+  api("POST", "/api/update/apply", { wait: false }).then(showUpdate, function (e) {
     // The connection drops when Recall restarts: that is the good case
     if (e.closed) return waitRestart();
-    toast(e.code === "broken" ? L.updBroken : L.updFailed(S.version), true);
+    offered = false;
+    tell(e.code === "broken" ? L.updBroken : L.updFailed(S.version), true);
     pollUpdate();
   });
   // Show the steps while the download runs
-  setTimeout(pollUpdate, 500);
+  setTimeout(pollUpdate, 300);
 }
 
 function restartNow() {
@@ -931,24 +941,66 @@ function restartNow() {
   });
 }
 
-// Built once per countdown: each second only the text changes, so the buttons keep their clicks
+// An answer about updates, next to the button that asked
+function tell(text, bad) {
+  note = { text: text, bad: bad };
+  clearTimeout(noteTimer);
+  noteTimer = setTimeout(function () { note = null; renderUpdBar(); }, Math.max(bad ? 9000 : 5000, text.length * 60));
+  renderUpdBar();
+}
+
+// Everything updates have to say shows here, under the button. One thing at a time
 function renderUpdBar() {
-  var bar = document.getElementById("updbar");
-  if (restartWait) return;
-  if (!U || U.step !== "ready" || U.postponed) { bar.className = "hidden"; clearInterval(countTimer); countTimer = 0; return; }
-  if (countTimer) return;
-  countdown = 10;
-  var text = el("span", { text: L.ready(U.latest, countdown) });
-  bar.className = "";
+  if (restartWait) return placeBar();
+  var step = U && U.step, inSettings = location.hash === "#settings";
+  var counting = step === "ready" && !U.postponed;
+  if (counting && countTimer) return placeBar();
+  clearInterval(countTimer);
+  countTimer = 0;
+  if (counting) return countBar();
+  if (note) return fillBar(note.text, [], note.bad);
+  // The settings page says the rest in its own line
+  if (offered && !inSettings && installable()) return fillBar(L.updOut(U.latest), [
+    btn(L.updApply, applyNow, true),
+    btn(L.later, function () { offered = false; renderUpdBar(); document.getElementById("update").focus(); })
+  ]);
+  if (offered && !inSettings && (step === "downloading" || step === "verifying")) return fillBar(L.updThen, []);
+  document.getElementById("updbar").className = "hidden";
+}
+
+function fillBar(text, buttons, bad) {
+  var bar = document.getElementById("updbar"), span = el("span", { text: text });
+  bar.className = bad ? "bad" : "";
   bar.textContent = "";
-  bar.appendChild(text);
-  bar.appendChild(btn(L.later, function () {
-    clearInterval(countTimer);
-    countTimer = 0;
-    api("POST", "/api/update/later").then(showUpdate).catch(function (e) { toast(e.message, true); });
-  }));
-  bar.appendChild(btn(L.restart, restartNow, true));
-  document.getElementById("live").textContent = text.textContent;
+  bar.appendChild(span);
+  buttons.forEach(function (b) { bar.appendChild(b); });
+  placeBar();
+  return span;
+}
+
+// Under the button the person pressed, inside the window; at the top when that button is not on screen
+function placeBar() {
+  var bar = document.getElementById("updbar");
+  var b = location.hash === "#settings" ? document.querySelector("#upd-settings button") : document.getElementById("update");
+  var r = b && b.getBoundingClientRect(), on = r && r.width > 0;
+  bar.style.top = (on ? r.bottom + 8 : 8) + "px";
+  bar.style.left = Math.max(8, Math.min(on ? r.left : (innerWidth - bar.offsetWidth) / 2, innerWidth - bar.offsetWidth - 8)) + "px";
+}
+addEventListener("resize", placeBar);
+
+// Only for updates Recall installed by itself. Built once: each second only the text changes, so the
+// buttons keep their clicks, and a screen reader hears it once
+function countBar() {
+  countdown = 10;
+  var text = fillBar(L.ready(U.latest, countdown), [
+    btn(L.restart, restartNow, true),
+    btn(L.later, function () {
+      clearInterval(countTimer);
+      countTimer = 0;
+      api("POST", "/api/update/later").then(showUpdate).catch(function (e) { toast(e.message, true); });
+    })
+  ]);
+  text.setAttribute("aria-live", "off");
   countTimer = setInterval(function () {
     countdown--;
     if (countdown <= 0) restartNow(); else text.textContent = L.ready(U.latest, countdown);
@@ -961,14 +1013,14 @@ function waitRestart() {
   clearTimeout(pollTimer);
   clearInterval(countTimer);
   var bar = document.getElementById("updbar");
-  bar.className = "";
-  bar.textContent = L.updRestarting;
+  fillBar(L.updRestarting, []);
   var since = Date.now();
   restartWait = setInterval(function () {
     if (Date.now() - since > 30000) {
       clearInterval(restartWait);
       bar.className = "bad";
       bar.textContent = L.noRestart;
+      placeBar();
       return;
     }
     api("GET", "/api/state").then(function (s) {
@@ -998,23 +1050,21 @@ function renderUpdSettings(box) {
   if (!U) return;
   var desc = el("div", { className: "desc" });
   var say = function (t) { desc.appendChild(document.createTextNode(t)); };
-  if (U.step === "downloading") say(L.updDownloading(U.latest));
-  else if (U.step === "verifying") say(L.updVerifying);
+  if (stepText()) say(stepText());
   else if (U.step === "ready") say(L.ready(U.latest, 0));
-  else if (U.step === "restarting") say(L.updRestarting);
   else if (U.latest) {
     say(L.updOut(U.latest) + " ");
     if (U.page) desc.appendChild(el("a", { className: "linkish", href: U.page, target: "_blank", rel: "noopener", text: L.updNews }));
     if (!U.canInstall) say(" " + L.updManual);
   } else say(L.updLatest);
   if (U.error && U.step === "idle") say(" " + (U.error.code === "broken" ? L.updBroken : L.updFailed(U.current)));
-  var b = U.step === "ready" ? btn(L.restart, restartNow, true) : installable() ? btn(L.updApply, function () { applyNow(false); }, true) : btn(L.checkUpdates, function () { checkNow(b); });
+  var b = U.step === "ready" ? btn(L.restart, restartNow, true) : installable() ? btn(L.updApply, applyNow, true) : btn(L.checkUpdates, function () { checkNow(b); });
   b.disabled = U.step !== "idle" && U.step !== "ready";
   box.appendChild(item(L.version(U.current), desc, [b]));
 }
 
 
-var PAGES = { memory: memoryPage, dash: dashSettings, apps: appsPage, claude: claudePage, dev: devPage };
+var PAGES = { memory: memoryPage, dash: dashSettings, apps: appsPage, dev: devPage };
 
 // Settings and welcome share the window laid out like a settings page
 function renderShell() {
@@ -1054,13 +1104,15 @@ function render() {
   document.getElementById("shell").className = dash ? "shell hidden" : "shell";
   if (!dash) shownMode = null;
   if (dash) renderDash(); else renderShell();
+  renderUpdBar();
 }
 
 // ---------- dashboard ----------
 
 var O = null;          // what /api/overview returned
 var G = null;          // the force-graph instance
-var mode = "overview"; // overview, nearby or list
+var mode = "overview"; // overview or list
+var near = false;      // with a page open, the graph shows only that page and its links
 var sel = null;        // id of the page in the panel
 var cursor = null;     // id the keyboard is on
 var hover = null;
@@ -1115,7 +1167,7 @@ function renderDash() {
   if (!O) { loadOverview().then(renderDash).catch(function (e) { toast(e.message, true); }); return; }
   if (!started) {
     started = true;
-    if (S.graphStart === "last" && O.last) { mode = "nearby"; cursor = O.last; }
+    if (S.graphStart === "last" && O.last) { near = true; sel = cursor = O.last; rightView = "panel"; }
   }
   renderLeft();
   renderRight();
@@ -1334,11 +1386,11 @@ function select(id, fromBack, from) {
   if (id && sel && sel !== id && !fromBack) trail.push(sel);
   if (!id) { trail = []; listBack = null; }
   sel = id;
-  if (id) { cursor = id; showPanel(id, true); if (mode === "nearby") renderGraph(); else { caption(); redraw(); fit(id); } }
+  if (id) { cursor = id; showPanel(id, true); if (near) renderGraph(); else { caption(); redraw(); fit(id); } }
   else {
     rightView = "activity";
     renderRight();
-    if (mode === "nearby") renderGraph(); else { caption(); redraw(); fit(null); }
+    if (near) renderGraph(); else { caption(); redraw(); fit(null); }
     if (opener && document.contains(opener)) opener.focus();
     opener = null;
   }
@@ -1348,9 +1400,12 @@ function select(id, fromBack, from) {
 function renderModes() {
   var m = document.getElementById("modes");
   m.textContent = "";
-  ["overview", "nearby", "list"].forEach(function (k) {
+  ["overview", "list"].forEach(function (k) {
     m.appendChild(el("button", { type: "button", text: L.modes[k], "aria-pressed": mode === k ? "true" : "false", on: { click: function () { if (k === mode) return fit(null); mode = k; renderModes(); renderGraph(); } } }));
   });
+  document.getElementById("near-label").className = "near" + (mode === "list" ? " hidden" : "");
+  document.getElementById("near-text").textContent = L.nearby;
+  document.getElementById("near").checked = near;
   var lg = document.getElementById("legend");
   lg.textContent = "";
   lg.setAttribute("role", "group");
@@ -1370,18 +1425,12 @@ function renderModes() {
   });
 }
 
-// Which pages the current mode shows
-// The first of the open page, the keyboard's page and the last change that the graph can show
-function centre() {
-  return [sel, cursor, O.last].filter(function (x) { return x && nodes[x]; })[0] || (O.nodes[0] && O.nodes[0].id);
-}
+// The page the graph closes in on, if any. A page outside the graph (index, log) leaves it whole
+function focused() { return near && mode === "overview" && nodes[sel] ? sel : null; }
 function visible() {
-  if (mode !== "nearby") return O.nodes.filter(function (n) { return !hidden[n.kind]; });
-  var center = centre();
-  var keep = {};
-  keep[center] = true;
-  O.edges.forEach(function (e) { if (e[0] === center) keep[e[1]] = true; if (e[1] === center) keep[e[0]] = true; });
-  return O.nodes.filter(function (n) { return keep[n.id] && (n.id === center || !hidden[n.kind]); });
+  var center = focused();
+  var keep = center && neighbours(center);
+  return O.nodes.filter(function (n) { return n.id === center || (!hidden[n.kind] && (!keep || keep.indexOf(n.id) >= 0)); });
 }
 
 function neighbours(id) {
@@ -1436,7 +1485,7 @@ function renderGraph() {
   };
   if (!G) makeGraph(graph);
   // Same pages and links as last time (back on the window, after a dismiss): leave the graph as the person left it
-  var shape = mode + "|" + data.nodes.map(function (n) { return n.id; }).join(",") + "|" + data.links.map(function (l) { return l.source + ">" + l.target; }).join(",");
+  var shape = (focused() ? "near" : mode) + "|" + data.nodes.map(function (n) { return n.id; }).join(",") + "|" + data.links.map(function (l) { return l.source + ">" + l.target; }).join(",");
   if (shape === lastShape) {
     redraw();
     // Back from the list or the settings: the view may still be zoomed on a fragment
@@ -1444,7 +1493,7 @@ function renderGraph() {
     return;
   }
   // Fit the view only when what is shown changes on purpose: first open, or another mode or centre
-  if (lastShape === null || shape.split("|")[0] !== lastShape.split("|")[0] || mode === "nearby") fitSoon = true;
+  if (lastShape === null || shape.split("|")[0] !== lastShape.split("|")[0] || focused()) fitSoon = true;
   lastShape = shape;
   G.width(graph.clientWidth).height(graph.clientHeight).graphData(data);
   // Warmup has placed the points already: fit now, and once more when they settle
@@ -1460,12 +1509,11 @@ function caption() {
   var s = mode === "overview" ? sel : null, all = O.nodes.length, q = document.getElementById("search").value.trim().toLowerCase();
   var n = mode === "list" ? O.nodes.filter(function (x) { return !hidden[x.kind] && matches(x, q); }).length : visible().length;
   var c = document.getElementById("caption");
-  c.textContent = mode === "nearby"
-    ? (sel && !nodes[sel] ? L.showing.nearOut(nameOf(sel), nameOf(centre())) : L.showing.near(nameOf(centre())))
+  c.textContent = focused() ? L.showing.near(nameOf(sel))
     : s ? (inGraph[s] ? L.showing.sel(nameOf(s), neighbours(s).length) : L.showing.out(nameOf(s)))
     : n === all ? L.showing.all(all) : L.showing.some(n, all);
   // How to read the graph, until a page is open
-  if (mode === "overview" && !s) c.appendChild(el("span", { className: "help", text: L.graphHelp }));
+  if (mode === "overview" && !s) c.appendChild(el("span", { className: "help", text: near ? L.nearbyHelp : L.graphHelp }));
 }
 
 // Long titles keep their start; imported sources named "Tool folder / part" keep the part that tells them apart
@@ -1490,9 +1538,12 @@ function lit() {
 function fit(id) {
   if (!G || mode === "list") return;
   var ms = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 400;
-  var near = id && inGraph[id] ? neighbours(id).concat([id]) : null;
-  if (!near) G.zoomToFit(ms, 90);
-  else if (near.length > 1) G.zoomToFit(ms, 90, function (n) { return near.indexOf(n.id) >= 0; });
+  var only = id && inGraph[id] ? neighbours(id).concat([id]) : null;
+  // Zooming out stops a bit past the whole graph, so it never shrinks to a speck
+  var b = G.getGraphBbox();
+  if (b) G.minZoom(Math.min(1, 0.4 * Math.min(G.width() / (b.x[1] - b.x[0] || 1), G.height() / (b.y[1] - b.y[0] || 1))));
+  if (!only) G.zoomToFit(ms, 90);
+  else if (only.length > 1) G.zoomToFit(ms, 90, function (n) { return only.indexOf(n.id) >= 0; });
   else if (nodes[id] && nodes[id].x !== undefined) G.centerAt(nodes[id].x, nodes[id].y, ms);
 }
 
@@ -1626,6 +1677,7 @@ document.addEventListener("keydown", function (e) { if (e.key === "Escape" && se
 document.getElementById("graph").addEventListener("focus", redraw);
 document.addEventListener("pointerdown", function () { keyNav = false; }, true);
 document.getElementById("fit").addEventListener("click", function () { fit(null); });
+document.getElementById("near").addEventListener("change", function (e) { near = e.target.checked; renderGraph(); });
 document.getElementById("graph").addEventListener("blur", redraw);
 
 // Search: names that match; arrows move through them, Enter or a click picks one (ARIA combobox)

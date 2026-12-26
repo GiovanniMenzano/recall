@@ -22,11 +22,12 @@ const BYTES = "the new recall";
 const sha = (t: string) => createHash("sha256").update(t).digest("hex");
 const NAME = assetName() ?? "recall-linux-x64";
 
-function release(version: string, assets: string[]) {
+// GitHub works out the digest of every file by itself
+function release(version: string, assets: string[], digest: string | null = `sha256:${sha(BYTES)}`) {
   return JSON.stringify({
     tag_name: `v${version}`,
     html_url: `${base}/page/${version}`,
-    assets: assets.map((n) => ({ name: n, browser_download_url: `${base}/dl/${n}` })),
+    assets: assets.map((n) => ({ name: n, browser_download_url: `${base}/dl/${n}`, digest })),
   });
 }
 
@@ -43,9 +44,8 @@ beforeEach(async () => {
   base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   codes = {};
   files = {
-    "/release": release("0.8.0", [NAME, `${NAME}.sha256`]),
+    "/release": release("0.8.0", [NAME]),
     [`/dl/${NAME}`]: BYTES,
-    [`/dl/${NAME}.sha256`]: sha(BYTES) + "\n",
   };
 });
 
@@ -72,23 +72,25 @@ describe("update helpers", () => {
     const r = await latestRelease(`${base}/release`);
     expect(r.version).toBe("0.8.0");
     expect(r.page).toBe(`${base}/page/0.8.0`);
-    expect(r.asset).toEqual({ url: `${base}/dl/${NAME}`, sha256Url: `${base}/dl/${NAME}.sha256` });
+    expect(r.asset).toEqual({ url: `${base}/dl/${NAME}`, sha256: sha(BYTES) });
   });
 
-  it("latestRelease without a .sha256 has no asset", async () => {
-    files["/release"] = release("0.8.0", [NAME]);
-    expect((await latestRelease(`${base}/release`)).asset).toBeNull();
+  it("latestRelease without a digest has no asset: nothing to check the file against", async () => {
+    for (const d of [null, "md5:abc", "sha256:short"]) {
+      files["/release"] = release("0.8.0", [NAME], d);
+      expect((await latestRelease(`${base}/release`)).asset).toBeNull();
+    }
   });
 
   it("latestRelease takes files only from GitHub or the address it asked", async () => {
-    const at = (url: string, sum: string) => JSON.stringify({ tag_name: "v0.8.0", assets: [{ name: NAME, browser_download_url: url }, { name: `${NAME}.sha256`, browser_download_url: sum }] });
-    files["/release"] = at("https://evil.example/recall", `${base}/dl/${NAME}.sha256`);
-    expect((await latestRelease(`${base}/release`)).asset).toBeNull();
-    files["/release"] = at(`http://github.com/jreloaded/recall/releases/download/v0.8.0/${NAME}`, `${base}/dl/${NAME}.sha256`);
-    expect((await latestRelease(`${base}/release`)).asset).toBeNull();
+    const at = (url: string) => JSON.stringify({ tag_name: "v0.8.0", assets: [{ name: NAME, browser_download_url: url, digest: `sha256:${sha(BYTES)}` }] });
+    for (const bad of ["https://evil.example/recall", `http://github.com/jreloaded/recall/releases/download/v0.8.0/${NAME}`]) {
+      files["/release"] = at(bad);
+      expect((await latestRelease(`${base}/release`)).asset).toBeNull();
+    }
     const gh = `https://github.com/jreloaded/recall/releases/download/v0.8.0/${NAME}`;
-    files["/release"] = at(gh, `${gh}.sha256`);
-    expect((await latestRelease(`${base}/release`)).asset).toEqual({ url: gh, sha256Url: `${gh}.sha256` });
+    files["/release"] = at(gh);
+    expect((await latestRelease(`${base}/release`)).asset).toEqual({ url: gh, sha256: sha(BYTES) });
   });
 
   it("a GitHub limit on requests is not reported as no connection", async () => {
@@ -101,27 +103,18 @@ describe("update helpers", () => {
     await expect(latestRelease(`${base}/release`)).rejects.toMatchObject({ code: "offline" });
   });
 
-  it("download accepts a checksum with a filename after it", async () => {
-    files[`/dl/${NAME}.sha256`] = `${sha(BYTES).toUpperCase()}  ${NAME}\n`;
+  it("download keeps a file that matches its checksum", async () => {
     const dest = path.join(dir, "recall.new");
-    await download(`${base}/dl/${NAME}`, `${base}/dl/${NAME}.sha256`, dest);
+    await download(`${base}/dl/${NAME}`, sha(BYTES), dest);
     expect(await fs.readFile(dest, "utf8")).toBe(BYTES);
   });
 
   it("download with a wrong checksum leaves no file", async () => {
-    files[`/dl/${NAME}.sha256`] = sha("something else");
     const dest = path.join(dir, "recall.new");
-    const e = await download(`${base}/dl/${NAME}`, `${base}/dl/${NAME}.sha256`, dest).catch((x) => x);
+    const e = await download(`${base}/dl/${NAME}`, sha("something else"), dest).catch((x) => x);
     expect(e).toBeInstanceOf(UpdateError);
     expect(e.code).toBe("broken");
     await expect(fs.stat(dest)).rejects.toThrow();
-  });
-
-  it("download refuses a checksum file that is too long, before fetching the program", async () => {
-    files[`/dl/${NAME}.sha256`] = "a".repeat(2 * 1024 * 1024);
-    const dest = path.join(dir, "recall.new");
-    await expect(download(`${base}/dl/${NAME}`, `${base}/dl/${NAME}.sha256`, dest)).rejects.toMatchObject({ code: "broken" });
-    expect(hits).not.toContain(`/dl/${NAME}`);
   });
 
   it("swapIn works twice in a row", async () => {

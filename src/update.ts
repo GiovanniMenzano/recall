@@ -44,7 +44,7 @@ export function assetName(platform: string = process.platform, arch: string = pr
 export interface Release {
   version: string;
   page: string;
-  asset: { url: string; sha256Url: string } | null;
+  asset: { url: string; sha256: string } | null;
 }
 
 const offline = () => new UpdateError("offline", "Cannot reach GitHub.");
@@ -64,28 +64,17 @@ export async function latestRelease(api: string): Promise<Release> {
   // Without an account GitHub allows 60 requests an hour per network, then answers 403 or 429
   if (r?.status === 403 || r?.status === 429) throw new UpdateError("limited", "GitHub is getting too many requests from this network.");
   if (!r?.ok) throw offline();
-  const j = (await r.json().catch(() => null)) as { tag_name?: string; html_url?: string; assets?: Array<{ name: string; browser_download_url: string }> } | null;
+  const j = (await r.json().catch(() => null)) as { tag_name?: string; html_url?: string; assets?: Array<{ name: string; browser_download_url: string; digest?: string | null }> } | null;
   if (!j?.tag_name) throw offline();
   const name = assetName();
-  const url = (n: string) => {
-    const u = j.assets?.find((a) => a.name === n)?.browser_download_url;
-    return u && trusted(u, api) ? u : undefined;
-  };
-  const file = name ? url(name) : undefined;
-  const sum = name ? url(`${name}.sha256`) : undefined;
-  return { version: j.tag_name.replace(/^v/, ""), page: j.html_url ?? "", asset: file && sum ? { url: file, sha256Url: sum } : null };
+  const file = j.assets?.find((a) => a.name === name);
+  // GitHub works out the SHA-256 of every file it publishes: without it the download could not be checked
+  const sha256 = /^sha256:([0-9a-f]{64})$/i.exec(file?.digest ?? "")?.[1].toLowerCase();
+  return { version: j.tag_name.replace(/^v/, ""), page: j.html_url ?? "", asset: file && sha256 && trusted(file.browser_download_url, api) ? { url: file.browser_download_url, sha256 } : null };
 }
 
-// Streams the file to dest and checks it against the published SHA-256; a bad file never stays
-export async function download(url: string, sha256Url: string, dest: string): Promise<void> {
-  const s = await fetch(sha256Url, { headers: HEADERS }).catch(() => null);
-  if (!s?.ok) throw offline();
-  // A checksum line is under 200 bytes: anything much bigger is not one
-  const badSum = () => new UpdateError("broken", "The checksum file is not valid.");
-  if (Number(s.headers.get("content-length") ?? 0) > 1024) throw badSum();
-  const text = await s.text();
-  if (text.length > 1024) throw badSum();
-  const want = text.trim().split(/\s+/)[0].toLowerCase();
+// Streams the file to dest and checks its SHA-256; a bad file never stays
+export async function download(url: string, sha256: string, dest: string): Promise<void> {
   const r = await fetch(url, { headers: HEADERS }).catch(() => null);
   if (!r?.ok || !r.body) throw offline();
   const hash = createHash("sha256");
@@ -104,7 +93,7 @@ export async function download(url: string, sha256Url: string, dest: string): Pr
     await fs.rm(dest, { force: true });
     throw e instanceof UpdateError ? e : offline();
   }
-  if (hash.digest("hex") !== want) {
+  if (hash.digest("hex") !== sha256) {
     await fs.rm(dest, { force: true });
     throw new UpdateError("broken", "The downloaded file is damaged.");
   }
@@ -226,7 +215,7 @@ export class Updater {
     this.error = null;
     try {
       this.step = "downloading";
-      await download(r.asset.url, r.asset.sha256Url, fresh);
+      await download(r.asset.url, r.asset.sha256, fresh);
       this.step = "verifying";
       if (process.platform !== "win32") await fs.chmod(fresh, 0o755);
       if ((await (this.o.run ?? versionOf)(fresh)) !== r.version) throw new UpdateError("broken", "The new version does not start.");
