@@ -2,13 +2,7 @@
 
 Recall runs on your computer and keeps your memory in a folder you choose. It works on Windows, macOS and Linux, and you do not need to install anything else: Recall is a single file with everything inside.
 
-| You use | How |
-|---|---|
-| ChatGPT / Codex desktop, Cursor, VS Code, Antigravity, Gemini CLI, Copilot CLI, Windsurf, LM Studio | [Download Recall and open it](#install) |
-| Claude Desktop | [Install the extension](#claude-desktop) (you can also do both) |
-| Claude Code | [Install](#install), then copy the command the dashboard shows |
-
-Every app uses the same memory: they all read and write the same folder.
+It connects Claude Desktop, Claude Code, ChatGPT / Codex desktop, Cursor, VS Code, Antigravity, Gemini CLI, Copilot CLI, Windsurf and LM Studio. Every app uses the same memory: they all read and write the same folder.
 
 ## Install
 
@@ -55,42 +49,29 @@ Open Recall again (the same file, or the copy it installed) whenever you want to
 - see where your memory is and how many pages it has;
 - change folder: if the new folder is empty Recall can move your memory there (it copies everything, checks it, then removes the old copy), or start a new one. It never mixes two memories;
 - change the language of the pages Recall creates;
-- connect or disconnect each AI app;
-- connect Claude Code with a switch, when its `claude` command is installed, or copy the command to run yourself;
-- install the Claude Desktop extension with one button.
+- connect or disconnect each AI app with a switch;
+- copy the command for Claude Code, when Recall does not find `claude` on your computer and cannot show a switch.
 
-After a change, close and reopen your AI apps.
+After a change, quit your AI apps completely, also from the icon near the clock, and open them again.
 
 The settings live in one file, `settings.json`, in `%APPDATA%\Recall` on Windows, `~/Library/Application Support/Recall` on macOS and `~/.config/recall` on Linux. The apps only know where Recall is, so when the folder changes they all follow. Recall keeps a copy of each app settings file it changes, next to the original, named `<file>.before-recall`.
-
-## Claude Desktop
-
-1. In the dashboard, open Settings, Connected apps and press Install in Claude Desktop. Recall downloads the extension and opens it. You can also download [recall.mcpb](https://github.com/jreloaded/recall/releases/latest/download/recall.mcpb) yourself and double-click it.
-2. Claude Desktop opens and asks to install Recall. If nothing happens (on some Windows installs the file is not linked to Claude), open Claude Desktop, go to Settings, Extensions, and drag the file into that window.
-3. Leave the memory folder empty: Recall uses the one chosen in the dashboard, or `Documents/Recall` if there is none. Pick a folder only if you want Claude to use a different memory from your other apps.
-4. Start a new chat. Recall introduces itself and asks a couple of questions, which you can skip.
-
-To remove it: Settings, Extensions, Recall, Uninstall. Your memory folder stays where it is.
 
 ## Updating
 
 - The single-file Recall updates itself from the dashboard. It checks once a day, and you choose in Settings, Updates: automatic, notify only, or off. "Check for updates" at the top of the dashboard checks right away, and installs only if you say so. After an update, reopen your AI apps to use the new version.
 - You can still download the new file and open it: it replaces the installed copy. An older file never replaces a newer installed one: Recall opens the installed one instead.
-- Claude Desktop: download [recall.mcpb](https://github.com/jreloaded/recall/releases/latest/download/recall.mcpb) again and double-click it.
+- Up to 0.8.1 Claude Desktop used a separate extension. If you installed it, remove it in Claude Desktop, Settings, Extensions, then turn on Claude Desktop in the dashboard.
 
-## For developers
+## From a terminal
 
-With Node.js 20 or newer you can use the npm package instead of the single file:
+The installed Recall also takes commands. Run it with its full path, for example `& "$env:LOCALAPPDATA\Programs\Recall\recall.exe" setup` in PowerShell, or `~/.local/share/recall/bin/recall setup` on Linux.
 
-```
-npm install -g recall-kb
-recall-kb setup [--kb <folder>] [--lang en|it] [--dry-run]
-```
-
-- `recall-kb setup --remove` disconnects Recall from every app. The memory is not touched.
-- `recall-kb dashboard` opens the dashboard; `recall-kb serve` always serves over stdio.
-- `recall-kb --http [--port <n>]` serves the memory on `http://127.0.0.1:7437/mcp` for tools that connect to a URL. While the dashboard is open, the same address works too. Recall answers only requests from your own computer.
+- `setup [--kb <folder>] [--lang en|it] [--dry-run]` chooses the folder and connects every app it finds; `setup --remove` disconnects them. The memory is not touched.
+- `dashboard` opens the dashboard; `serve` always serves over stdio.
+- `--http [--port <n>]` serves the memory on `http://127.0.0.1:7437/mcp` for tools that connect to a URL. While the dashboard is open, the same address works too. Recall answers only requests from your own computer.
 - `--kb` and `RECALL_KB` override the folder in the settings, for example to keep two memories.
+
+To run it from the source you need Node.js 20 or newer: `npm ci`, `npm run build`, `npm start`.
 
 Claude Code rewrites its own settings while it runs, so Recall never edits them. When the `claude` command is on the PATH or in `~/.local/bin`, the dashboard switch runs `claude mcp add` and `claude mcp remove` for you, so Claude Code writes its own settings. Otherwise copy the `claude mcp add ...` command from the dashboard, or from the output of setup.
 

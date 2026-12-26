@@ -4,7 +4,6 @@
 import { spawn } from "node:child_process";
 import { promises as fs } from "node:fs";
 import http from "node:http";
-import os from "node:os";
 import path from "node:path";
 import { timingSafeEqual } from "node:crypto";
 import { App, Launch, claudeApps, configure, findClaude, installedApps, isConnected, knownApps } from "./apps.js";
@@ -27,13 +26,10 @@ export interface Dashboard {
   settingsFile: string;
   launch: Launch;
   apps?: App[];
-  // Claude Code and Claude Desktop, only shown: Recall never edits their settings
+  // Claude Code, only shown: Recall never edits its settings
   claude?: App[];
   // Runs Claude Code's command; null when it is not on this computer. Tests pass a fake
   claudeCli?: ((args: string[]) => Promise<unknown>) | null;
-  // Where the Claude Desktop extension comes from, and how a file opens in its own app
-  mcpbUrl?: string;
-  open?: (file: string) => void;
   // Address of the MCP endpoint on this same server, shown to the user
   mcpUrl: string;
   // Only the dashboard started by a person has one: tests and --http do not
@@ -82,7 +78,7 @@ async function state(d: Dashboard) {
   };
   const apps = await status(d.apps ?? knownApps());
   const cli = d.claudeCli !== undefined ? d.claudeCli : await findClaude();
-  const claude = (await status(d.claude ?? claudeApps())).map((a) => ({ ...a, cli: a.id === "claude-code" && !!cli }));
+  const claude = (await status(d.claude ?? claudeApps())).map((a) => ({ ...a, cli: !!cli }));
   return {
     version: VERSION,
     configured: !!s.kb,
@@ -153,22 +149,6 @@ async function claudeCode(d: Dashboard, connect: boolean): Promise<string> {
   } catch (e) {
     return `error: ${(e as Error).message}`;
   }
-}
-
-const MCPB = "https://github.com/jreloaded/recall/releases/latest/download/recall.mcpb";
-
-// Downloads the extension and opens it: Claude Desktop then asks the user to install it
-async function installDesktop(d: Dashboard) {
-  const r = await fetch(d.mcpbUrl ?? MCPB).catch(() => null);
-  if (!r?.ok) throw new Error("The extension could not be downloaded. Check the connection, or download it from the link.");
-  const file = path.join(os.tmpdir(), "recall.mcpb");
-  await fs.writeFile(file, Buffer.from(await r.arrayBuffer()));
-  if (d.open) d.open(file);
-  else {
-    const cmd = process.platform === "win32" ? "explorer.exe" : process.platform === "darwin" ? "open" : "xdg-open";
-    spawn(cmd, [file], { detached: true, stdio: "ignore" }).on("error", () => {}).unref();
-  }
-  return { file };
 }
 
 // Opens the memory folder in the file manager. Only ever the saved folder, never a path from the
@@ -303,7 +283,6 @@ export async function handleDashboard(req: http.IncomingMessage, res: http.Serve
       if (!Object.keys(patch).length) throw new Error("Nothing to save.");
       return json(res, 200, await saveSettings(patch, d.settingsFile)), true;
     }
-    if (req.method === "POST" && url.pathname === "/api/claude-desktop") return json(res, 200, await track(installDesktop(d))), true;
     if (req.method === "POST" && url.pathname === "/api/apps") {
       const b = await body(req);
       return json(res, 200, await track(setApps(d, b.id, b.connect))), true;

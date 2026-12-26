@@ -1,4 +1,4 @@
-// recall-kb setup: finds the AI apps on this computer and registers Recall in each one, so a person
+// recall setup: finds the AI apps on this computer and registers Recall in each one, so a person
 // runs one command instead of editing a config file per app
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -74,10 +74,9 @@ export async function setup(o: SetupOptions): Promise<string> {
 
   say("");
   if (o.remove) {
-    say("Claude Desktop: remove Recall from Settings, Extensions. Claude Code: run  claude mcp remove -s user recall");
+    say("Claude Code: run  claude mcp remove -s user recall");
     say("Your memory folder was not touched.");
   } else {
-    say("Claude Desktop: install recall.mcpb from Settings, Extensions.");
     say(`Claude Code: run  claude mcp add -s user recall -- ${[launch.command, ...launch.args].map(quote).join(" ")}`);
     say("");
     say("Restart the apps you use: Recall will be there the next time you open them.");

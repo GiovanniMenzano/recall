@@ -261,13 +261,11 @@ var T = {
     langDesc: "The language of this dashboard and of the new pages Recall writes.",
     connectThese: "Apps to connect",
     connectDesc: "Recall adds itself to the settings of these apps, so they can read and write the memory. You can remove it whenever you like.",
-    desktopWelcome: "Claude Desktop opens and asks you to confirm the extension.",
     noApps: "No AI app found on this computer. You can connect one later from here.",
     start: "Start",
     working: "Working...",
-    done: function (names, desktop, failed) {
+    done: function (names, failed) {
       return (names.length ? "Done. Recall is connected to " + joinNames(names, "and") + ": close and reopen them to use it." : "Done. Your memory is ready: connect an AI app from Settings.")
-        + (desktop ? " In Claude Desktop, confirm the extension." : "")
         + (failed.length ? " Could not connect " + joinNames(failed, "and") + ": try again from Settings, Connected apps." : "");
     },
     memoryLead: "Your memory is a folder of text pages. Your AI apps read it and add to it; you can open, edit or move it whenever you like.",
@@ -292,17 +290,12 @@ var T = {
     moved: function (n) { return "Memory moved (" + n + " files). Close and reopen your AI apps."; },
     switched: "Folder changed. Close and reopen your AI apps to use it.",
     langSaved: "Language saved: this dashboard and new pages use it.",
-    appsLead: "Connected apps can read and write your memory. After a change, close and reopen the app.",
+    appsLead: "Connected apps can read and write your memory. After a change, quit the app completely, also from its icon near the clock, and open it again.",
     connected: "Connected",
     notConnected: "Not connected",
     notFound: "Not installed on this computer",
     connectedNow: function (n) { return n + " connected. Close and reopen it to apply the change."; },
     disconnectedNow: function (n) { return n + " disconnected. Close and reopen it to apply the change."; },
-    desktop: "Claude Desktop",
-    desktopDesc: "Recall downloads the extension and opens it, then Claude Desktop asks you to install it. Leave the folder field empty.",
-    install: "Install in Claude Desktop",
-    download: "Download the file",
-    desktopOpened: function (f) { return "Extension opened. If Claude Desktop does not ask to install it, drag " + f + " into its Settings, Extensions."; },
     code: "Claude Code",
     codeDesc: "Run this command once in a terminal.",
     copy: "Copy",
@@ -407,13 +400,11 @@ var T = {
     langDesc: "La lingua di questa dashboard e delle pagine nuove che Recall scrive.",
     connectThese: "App da collegare",
     connectDesc: "Recall si aggiunge alle impostazioni di queste app, così possono leggere e scrivere nella memoria. Puoi toglierla quando vuoi.",
-    desktopWelcome: "Si apre Claude Desktop e ti chiede di confermare l'estensione.",
     noApps: "Non ho trovato app di IA su questo computer. Potrai collegarne una più tardi da qui.",
     start: "Inizia",
     working: "Un momento...",
-    done: function (names, desktop, failed) {
+    done: function (names, failed) {
       return (names.length ? "Fatto. Recall è collegata a " + joinNames(names, "e") + ": chiudile e riaprile per usarla." : "Fatto. La memoria è pronta: collega un'app di IA dalle Impostazioni.")
-        + (desktop ? " In Claude Desktop conferma l'estensione." : "")
         + (failed.length ? " Non è stato possibile collegare " + joinNames(failed, "e") + ": riprova da Impostazioni, App collegate." : "");
     },
     memoryLead: "La tua memoria è una cartella di pagine di testo. Le tue app di IA la leggono e la arricchiscono; tu puoi aprirla, modificarla o spostarla quando vuoi.",
@@ -438,17 +429,12 @@ var T = {
     moved: function (n) { return "Memoria spostata (" + n + " file). Chiudi e riapri le tue app di IA."; },
     switched: "Cartella cambiata. Chiudi e riapri le tue app di IA per usarla.",
     langSaved: "Lingua salvata: la usano questa dashboard e le pagine nuove.",
-    appsLead: "Le app collegate possono leggere e scrivere nella tua memoria. Dopo una modifica, chiudi e riapri l'app.",
+    appsLead: "Le app collegate possono leggere e scrivere nella tua memoria. Dopo una modifica chiudi del tutto l'app, anche dall'icona vicino all'orologio, e riaprila.",
     connected: "Collegata",
     notConnected: "Non collegata",
     notFound: "Non installata su questo computer",
     connectedNow: function (n) { return n + " collegata. Chiudila e riaprila per applicare la modifica."; },
     disconnectedNow: function (n) { return n + " scollegata. Chiudila e riaprila per applicare la modifica."; },
-    desktop: "Claude Desktop",
-    desktopDesc: "Recall scarica l'estensione e la apre, poi Claude Desktop ti chiede di installarla. Lascia vuoto il campo della cartella.",
-    install: "Installa in Claude Desktop",
-    download: "Scarica il file",
-    desktopOpened: function (f) { return "Estensione aperta. Se Claude Desktop non chiede di installarla, trascina " + f + " nelle sue Impostazioni, Estensioni."; },
     code: "Claude Code",
     codeDesc: "Esegui questo comando una volta in un terminale.",
     copy: "Copia",
@@ -646,15 +632,13 @@ function copyButton(text) {
 }
 
 function welcome() {
-  // Claude Desktop installs through its own extension, so its switch opens that instead
-  var found = (S.claude || []).filter(function (a) { return a.cli || (a.id === "claude-desktop" && !a.connected); })
-    .concat(S.apps).filter(function (a) { return a.installed; });
+  var found = S.claude.filter(function (a) { return a.cli; }).concat(S.apps).filter(function (a) { return a.installed; });
   var folder = el("input", { type: "text", value: S.kb, id: "folder", "aria-label": L.where, spellcheck: false });
   var lang = langSelect(S.lang, "lang");
   var switches = found.map(function (a) {
     var s = switcher(true, a.name, function (s, on) { s.setAttribute("aria-checked", on ? "true" : "false"); });
     s.dataset.id = a.id;
-    return item(a.name, a.id === "claude-desktop" ? L.desktopWelcome : null, [s]);
+    return item(a.name, null, [s]);
   });
   var go = btn(L.start, null, true);
   go.addEventListener("click", function () {
@@ -662,16 +646,15 @@ function welcome() {
     api("POST", "/api/memory", { kb: folder.value, lang: lang.value, mode: "new" })
       .then(function () {
         var picked = found.filter(function (a, i) { return switches[i].querySelector(".switch").getAttribute("aria-checked") === "true"; });
-        var names = [], failed = [], desktop = false;
+        var names = [], failed = [];
         // One at a time, and one failure does not stop the others
         return picked.reduce(function (p, a) {
           return p.then(function () {
-            if (a.id === "claude-desktop") return api("POST", "/api/claude-desktop").then(function () { desktop = true; }, function () { failed.push(a.name); });
             return api("POST", "/api/apps", { id: a.id, connect: true }).then(function (r) {
               ((r[a.id] || "").indexOf("error") === 0 ? failed : names).push(a.name);
             }, function () { failed.push(a.name); });
           });
-        }, Promise.resolve()).then(function () { toast(L.done(names, desktop, failed), failed.length > 0); });
+        }, Promise.resolve()).then(function () { toast(L.done(names, failed), failed.length > 0); });
       })
       .then(function () { return load(); })
       .catch(function (e) { busy(go, false); toast(e.message, true); });
@@ -782,27 +765,16 @@ function appRow(a) {
 }
 
 function appsPage() {
-  var desktop = (S.claude || []).filter(function (a) { return a.id === "claude-desktop" && a.installed; })[0];
-  var code = (S.claude || []).filter(function (a) { return a.id === "claude-code"; })[0];
-  // Once connected the how-to is noise: what stays is the button, for a reinstall
-  function state(a, text) { return !a || !a.installed ? text : a.connected ? L.connected : L.notConnected + ". " + text; }
-  var dl = el("a", { className: "btn", href: "https://github.com/jreloaded/recall/releases/latest/download/recall.mcpb", text: L.download, target: "_blank", rel: "noopener" });
-  var install = btn(L.install, function () {
-    busy(install, true);
-    api("POST", "/api/claude-desktop", {})
-      .then(function (r) { busy(install, false); toast(L.desktopOpened(r.file)); })
-      .catch(function (e) { busy(install, false); toast(e.message, true); });
-  }, !(desktop && desktop.connected));
+  var code = S.claude[0];
   return [
     el("h1", { text: L.sections.apps }),
     el("p", { className: "lead", text: L.appsLead }),
-    // With its command on this computer Claude Code gets a switch like the other apps
-    code && code.cli ? appRow(code) : el("div", { className: "item stack" }, [
-      el("div", { className: "info" }, [el("div", { className: "name", text: L.code }), el("div", { className: "desc", text: state(code, L.codeDesc) })]),
+    // Without its command on this computer Claude Code cannot have a switch: the person runs the line
+    code.cli ? appRow(code) : el("div", { className: "item stack" }, [
+      el("div", { className: "info" }, [el("div", { className: "name", text: L.code }), el("div", { className: "desc", text: code.connected ? L.connected : L.codeDesc })]),
       el("code", { text: S.claudeCode }),
       el("div", { className: "row-actions" }, [copyButton(S.claudeCode)])
-    ]),
-    item(L.desktop, state(desktop, L.desktopDesc), [install, dl])
+    ])
   ].concat(S.apps.map(appRow));
 }
 
@@ -1202,7 +1174,7 @@ function renderLeft() {
     } } }));
   }
   // Claude first: shown only, its settings stay its own
-  var apps = (S.claude || []).concat(S.apps).filter(function (a) { return a.installed; });
+  var apps = S.claude.concat(S.apps).filter(function (a) { return a.installed; });
   if (apps.length) {
     c.appendChild(el("h2", { text: L.appsUsing }));
     apps.forEach(function (a) {

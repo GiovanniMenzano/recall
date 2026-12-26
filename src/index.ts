@@ -14,20 +14,20 @@ import { installedExe, installedIsNewer, isSea, openDashboard, runAndWait, selfI
 import { selfLaunch } from "./setup.js";
 
 const USAGE = `Usage:
-  recall-kb                                       for the AI apps: serve the memory over MCP (stdio).
-                                                  Started by a person (double-click), it opens the dashboard
-  recall-kb serve                                 always serve over stdio
-  recall-kb dashboard [--no-browser]              open the dashboard in the browser (or just print its address)
-  recall-kb --http [--port <n>]                   serve it on http://${HOST}:<port>/mcp instead
-  recall-kb setup [--kb <folder>] [--lang ${LANGS.join("|")}] [--dry-run]   choose the memory folder and connect the AI apps
-  recall-kb setup --remove                        disconnect the apps again (the memory stays)
-  recall-kb migrate [--kb <folder>] [--apply]     bring a knowledge base to the standard layout
-  recall-kb --version
+  recall                                       for the AI apps: serve the memory over MCP (stdio).
+                                               Started by a person (double-click), it opens the dashboard
+  recall serve                                 always serve over stdio
+  recall dashboard [--no-browser]              open the dashboard in the browser (or just print its address)
+  recall --http [--port <n>]                   serve it on http://${HOST}:<port>/mcp instead
+  recall setup [--kb <folder>] [--lang ${LANGS.join("|")}] [--dry-run]   choose the memory folder and connect the AI apps
+  recall setup --remove                        disconnect the apps again (the memory stays)
+  recall migrate [--kb <folder>] [--apply]     bring a knowledge base to the standard layout
+  recall --version
 The folder and the language come from --kb and --lang, then RECALL_KB and RECALL_LANG, then the
 settings file that setup writes (${settingsFile()}), then ${DEFAULT_FOLDER} and
 the computer's language.`;
 
-// Empty values and unexpanded placeholders (an optional field left blank in an installer) count as absent
+// Empty values and unexpanded placeholders (an optional field left blank in an app's settings) count as absent
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
   const v = i !== -1 ? process.argv[i + 1] : undefined;

@@ -1,10 +1,10 @@
 name: Release
 
 # Pushing a tag like v0.6.0 creates the GitHub release and attaches what people download:
-# recall.mcpb for Claude Desktop and the single-file Recall for each system. The dashboard checks an
-# update against the SHA-256 GitHub works out for every file. Every file also gets a fixed name, so
-# .../releases/latest/download/<name> always gives the newest one. The release stays a draft until
-# every file is attached: otherwise the dashboards could find a new version with nothing to install
+# the single-file Recall for each system. The dashboard checks an update against the SHA-256 GitHub
+# works out for every file. Every file also gets a fixed name, so .../releases/latest/download/<name>
+# always gives the newest one. The release stays a draft until every file is attached: otherwise the
+# dashboards could find a new version with nothing to install
 on:
   push:
     tags: ["v*"]
@@ -21,25 +21,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "Recall ${GITHUB_REF_NAME#v}" --generate-notes --draft
-
-  mcpb:
-    needs: release
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: npm test
-      - run: npm run pack:mcpb
-      - name: Attach the bundle
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          cp build/recall-*.mcpb build/recall.mcpb
-          gh release upload "$GITHUB_REF_NAME" build/*.mcpb --clobber
 
   exe:
     name: Recall for ${{ matrix.system }}
@@ -85,7 +66,7 @@ jobs:
           gh release upload "$GITHUB_REF_NAME" "build/exe/${{ matrix.name }}" "build/exe/${{ matrix.name }}.sha256" --clobber
 
   publish:
-    needs: [mcpb, exe]
+    needs: exe
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

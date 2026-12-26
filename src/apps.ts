@@ -1,8 +1,7 @@
 // The AI apps Recall can register itself in, and where each keeps its list of MCP servers on
-// Windows, macOS and Linux. Claude Desktop is missing on purpose: it installs Recall from the .mcpb
-// package, and its config file also holds the app's own settings, so we never edit it
+// Windows, macOS and Linux
 import { execFile } from "node:child_process";
-import { promises as fs, readFileSync } from "node:fs";
+import { existsSync, promises as fs, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -43,9 +42,18 @@ function lmStudio(home: string): string {
   return path.join(home, ".lmstudio");
 }
 
+// On Windows the Claude Desktop from the store package keeps its files in its own folder, and older
+// versions of it in the package's private copy of %APPDATA%. Everywhere else it is the usual folder
+export function claudeDesktop(local = process.env.LOCALAPPDATA): string {
+  const own = local ? [path.join(local, "Claude-Data", "claude_pzs8sxrjxfjjc"), path.join(local, "Packages", "Claude_pzs8sxrjxfjjc", "LocalCache", "Roaming", "Claude")] : [];
+  return own.find((d) => existsSync(d)) ?? path.join(appData(), "Claude");
+}
+
 export function knownApps(home = os.homedir()): App[] {
   const h = (...p: string[]) => path.join(home, ...p);
   return [
+    // Its file also holds the app's own settings. Claude reads the servers again before it saves, so ours stays
+    { id: "claude-desktop", name: "Claude Desktop", dir: claudeDesktop(), file: path.join(claudeDesktop(), "claude_desktop_config.json"), format: "json", key: "mcpServers", entry: plain },
     // The ChatGPT desktop app reads the same file as the Codex CLI
     { id: "codex", name: "ChatGPT desktop / Codex", dir: h(".codex"), file: h(".codex", "config.toml"), format: "toml" },
     { id: "cursor", name: "Cursor", dir: h(".cursor"), file: h(".cursor", "mcp.json"), format: "json", key: "mcpServers", entry: plain },
@@ -81,15 +89,14 @@ async function exists(p: string): Promise<boolean> {
   );
 }
 
-// Claude, read only: Recall shows whether it is connected and never writes these files
+// Claude Code, read only: it rewrites its file while it runs, so Recall goes through its command instead
 export function claudeApps(home = os.homedir()): App[] {
-  const desk = path.join(appData(), "Claude");
   return [
     { id: "claude-code", name: "Claude Code", dir: path.join(home, ".claude"), file: path.join(home, ".claude.json"), format: "json", key: "mcpServers" },
-    { id: "claude-desktop", name: "Claude Desktop", dir: desk, file: path.join(desk, "claude_desktop_config.json"), format: "json", key: "mcpServers" },
   ];
 }
 
+// Up to 0.8.1 Claude Desktop got Recall as an extension, which only Claude can remove.
 // shortcut: matches the extension folder by a name ending in recall, check it if Claude Desktop renames them
 async function hasExtension(app: App): Promise<boolean> {
   const names = await fs.readdir(path.join(app.dir, "Claude Extensions")).catch(() => [] as string[]);
@@ -156,6 +163,8 @@ export type Outcome = "added" | "updated" | "removed" | "absent";
 // Adds or replaces the "recall" entry (or removes it when launch is null), keeping everything else.
 // The first time it touches a file it keeps a copy next to it, ending in .before-recall
 export async function configure(app: App, launch: Launch | null): Promise<Outcome> {
+  // Next to the extension our entry would start Recall twice
+  if (app.id === "claude-desktop" && (await hasExtension(app))) throw new Error("Recall is in Claude Desktop as an extension. Remove it there first, in Settings, Extensions.");
   const text = (await exists(app.file)) ? await fs.readFile(app.file, "utf8") : "";
   let next: string;
   let had: boolean;

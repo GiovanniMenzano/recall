@@ -11,7 +11,7 @@ import { lint, lintIssues, orient, read, search, write } from "../src/tools.js";
 import { checkpoint, remember, timeline } from "../src/memory.js";
 import { applyMigration, planMigration } from "../src/migrate.js";
 import { ensureBaseFiles, initIfEmpty } from "../src/templates.js";
-import { App, configure, isConnected, knownApps } from "../src/apps.js";
+import { App, claudeDesktop, configure, isConnected, knownApps } from "../src/apps.js";
 import { inspectFolder, moveMemory } from "../src/relocate.js";
 import { setup } from "../src/setup.js";
 import { parseLang } from "../src/labels.js";
@@ -377,6 +377,9 @@ describe("migrate", () => {
   });
 });
 
+// Only the apps under the fake home: VS Code and Claude Desktop sit in this computer's real settings folders
+const fakeApps = (home: string) => knownApps(home).filter((a) => a.file.startsWith(home + path.sep));
+
 describe("setup", () => {
   const launch = { command: "C:\\Program Files\\nodejs\\node.exe", args: ["/x/index.js", "--kb", "/m", "--lang", "it"] };
   const app = (over: Partial<App>): App => ({
@@ -422,13 +425,12 @@ describe("setup", () => {
 
   it("connects the apps it finds and names the others", async () => {
     await fs.mkdir(path.join(root, "home", ".cursor"), { recursive: true });
-    const apps = knownApps(path.join(root, "home")).filter((a) => a.id !== "vscode");
+    const apps = fakeApps(path.join(root, "home"));
     const settings = path.join(root, "cfg", "settings.json");
     const out = await setup({ kbFolder: root, lang: "it", apps, settingsFile: settings });
     expect(out).toContain("pages in Italian");
     expect(out).toContain("Cursor: connected");
     expect(out).toMatch(/Not found: .*Windsurf/);
-    expect(out).toContain("recall.mcpb");
     // The apps only know how to start Recall: folder and language live in the settings file
     const entry = JSON.parse(await get("home/.cursor/mcp.json")).mcpServers.recall;
     expect(entry.args).not.toContain(root);
@@ -480,6 +482,19 @@ describe("setup", () => {
     }
   });
 
+  it("finds the folder Claude Desktop really uses on Windows", async () => {
+    const local = path.join(root, "local");
+    const usual = claudeDesktop("");
+    expect(path.basename(usual)).toBe("Claude");
+    expect(claudeDesktop(local)).toBe(usual);
+    const store = path.join(local, "Packages", "Claude_pzs8sxrjxfjjc", "LocalCache", "Roaming", "Claude");
+    await fs.mkdir(store, { recursive: true });
+    expect(claudeDesktop(local)).toBe(store);
+    const data = path.join(local, "Claude-Data", "claude_pzs8sxrjxfjjc");
+    await fs.mkdir(data, { recursive: true });
+    expect(claudeDesktop(local)).toBe(data);
+  });
+
   it("finds LM Studio where its pointer file says, else in its usual folder", async () => {
     const home = path.join(root, "home");
     const lm = () => knownApps(home).find((a) => a.id === "lmstudio")!;
@@ -497,7 +512,7 @@ describe("setup", () => {
     const settingsFile = path.join(root, "cfg", "settings.json");
     const home = path.join(root, "home");
     await fs.mkdir(path.join(home, ".cursor"), { recursive: true });
-    const apps = knownApps(home).filter((a) => a.id !== "vscode");
+    const apps = fakeApps(home);
     const server = await startHttp(root, { lang: "en" }, 0, { token: "abc123", settingsFile, launch, apps });
     const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
     const call = (p: string, init: RequestInit = {}, token = "abc123") =>
@@ -818,20 +833,17 @@ describe("dashboard api", () => {
     expect(state.memory.pages).toBe(nodes.length);
   });
 
-  it("shows whether the Claude apps use Recall without touching their files", async () => {
+  it("shows whether Claude Code uses Recall without touching its file", async () => {
     server.close();
     const home = path.join(root, "..", `${path.basename(root)}-home`);
     const code = { id: "claude-code", name: "Claude Code", dir: path.join(home, ".claude"), file: path.join(home, ".claude.json"), format: "json" as const, key: "mcpServers" };
-    const desk = { id: "claude-desktop", name: "Claude Desktop", dir: path.join(home, "Claude"), file: path.join(home, "Claude", "claude_desktop_config.json"), format: "json" as const, key: "mcpServers" };
     await fs.mkdir(code.dir, { recursive: true });
     await fs.writeFile(code.file, '{"mcpServers":{"recall":{}}}');
-    await fs.mkdir(path.join(desk.dir, "Claude Extensions", "local.dxt.someone.recall"), { recursive: true });
-    server = await startHttp(root, EN, 0, { token: "abc123", settingsFile, launch, apps: [], claude: [code, desk], claudeCli: null });
+    server = await startHttp(root, EN, 0, { token: "abc123", settingsFile, launch, apps: [], claude: [code], claudeCli: null });
     const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
     const state = await (await fetch(base + "/api/state", { headers: { "x-recall-token": "abc123" } })).json();
     expect(state.claude).toEqual([
       { id: "claude-code", name: "Claude Code", installed: true, connected: true, cli: false },
-      { id: "claude-desktop", name: "Claude Desktop", installed: true, connected: true, cli: false },
     ]);
     const r = await fetch(base + "/api/apps", { method: "POST", headers: { "content-type": "application/json", "x-recall-token": "abc123" }, body: JSON.stringify({ id: "claude-code", connect: false }) });
     expect(r.status).toBe(400);
@@ -852,25 +864,20 @@ describe("dashboard api", () => {
     ]);
   });
 
-  it("downloads the Claude Desktop extension and opens it, or says the download failed", async () => {
+  it("Claude Desktop connects like the other apps, and an old extension is not shown as removed", async () => {
     server.close();
-    const files = http.createServer((req, res) => (req.url === "/recall.mcpb" ? res.end("mcpb-bytes") : res.writeHead(404).end()));
-    await new Promise<void>((r) => files.listen(0, "127.0.0.1", r));
-    const at = `http://127.0.0.1:${(files.address() as { port: number }).port}`;
-    let opened = "";
-    const start = async (mcpbUrl: string) => {
-      server.close();
-      server = await startHttp(root, EN, 0, { token: "abc123", settingsFile, launch, apps: [], mcpbUrl, open: (f) => { opened = f; } });
-    };
-    await start(at + "/recall.mcpb");
-    expect((await post("/api/claude-desktop", {})).status).toBe(200);
-    expect(path.basename(opened)).toBe("recall.mcpb");
-    expect(await fs.readFile(opened, "utf8")).toBe("mcpb-bytes");
-    opened = "";
-    await start(at + "/missing.mcpb");
-    expect((await post("/api/claude-desktop", {})).status).toBe(400);
-    expect(opened).toBe("");
-    files.close();
+    const dir = path.join(root, "..", `${path.basename(root)}-claude`);
+    const desk = { ...knownApps().find((a) => a.id === "claude-desktop")!, dir, file: path.join(dir, "claude_desktop_config.json") };
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(desk.file, '{"preferences":{"a":1}}');
+    server = await startHttp(root, EN, 0, { token: "abc123", settingsFile, launch, apps: [desk], claude: [], claudeCli: null });
+    const set = async (connect: boolean) => (await post("/api/apps", { id: "claude-desktop", connect })).json();
+    expect(await set(true)).toEqual({ "claude-desktop": "added" });
+    expect(JSON.parse(await fs.readFile(desk.file, "utf8"))).toEqual({ preferences: { a: 1 }, mcpServers: { recall: { command: "node", args: ["/x/index.js"] } } });
+    expect(await set(false)).toEqual({ "claude-desktop": "removed" });
+    await fs.mkdir(path.join(dir, "Claude Extensions", "local.dxt.someone.recall"), { recursive: true });
+    expect((await set(false))["claude-desktop"]).toMatch(/^error: .*Extensions/);
+    await fs.rm(dir, { recursive: true, force: true });
   });
 
   it("saves the graph start setting", async () => {

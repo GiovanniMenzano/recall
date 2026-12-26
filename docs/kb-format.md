@@ -85,4 +85,4 @@ Old entries are struck through with a note and a date, never deleted. On a topic
 
 ## Migration
 
-`recall-kb migrate --kb <folder>` shows how to bring an older or hand-made knowledge base to this format, and `--apply` does it. It moves pages into topic folders, adds the missing base files and lists what it cannot decide alone.
+`recall migrate --kb <folder>` shows how to bring an older or hand-made knowledge base to this format, and `--apply` does it. It moves pages into topic folders, adds the missing base files and lists what it cannot decide alone.
